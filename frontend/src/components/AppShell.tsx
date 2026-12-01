@@ -193,8 +193,8 @@ export function AppShell() {
         </div>
       ) : null}
 
-      <div className="flex min-w-0 flex-1 flex-col overflow-x-hidden">
-        <header className="sticky top-0 z-20 flex h-14 min-w-0 items-center gap-2 border-b border-border/80 bg-card/90 px-3 backdrop-blur-md md:px-5">
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-30 flex h-14 min-w-0 items-center gap-2 border-b border-border/80 bg-card/95 px-3 backdrop-blur-md md:px-5">
           <button
             className="shrink-0 rounded-xl p-2 text-muted-foreground transition hover:bg-muted md:hidden"
             onClick={() => setMobile(true)}
@@ -267,7 +267,7 @@ export function AppShell() {
           </button>
         </header>
 
-        <main className="min-w-0 flex-1">
+        <main className="min-w-0 flex-1 overflow-x-hidden">
           <div className="min-w-0 space-y-4 p-3 md:p-5 lg:px-6 lg:py-5">
             <Outlet />
           </div>

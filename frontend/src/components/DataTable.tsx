@@ -1,15 +1,24 @@
-type Col<T> = { key: string; label: string; render?: (row: T) => React.ReactNode; align?: "left" | "right" };
+type Col<T> = {
+  key: string;
+  label: string;
+  render?: (row: T) => React.ReactNode;
+  align?: "left" | "right";
+  width?: string;
+};
 
 export function DataTable<T extends Record<string, unknown>>({
   columns,
   rows,
   onRow,
   empty,
+  compact = false,
 }: {
   columns: Col<T>[];
   rows: T[];
   onRow?: (row: T) => void;
   empty?: string;
+  /** Fit table to container width (no forced min-width / side scroll). */
+  compact?: boolean;
 }) {
   if (!rows.length) {
     return (
@@ -20,14 +29,15 @@ export function DataTable<T extends Record<string, unknown>>({
   }
   return (
     <div className="surface-card min-w-0 overflow-hidden">
-      <div className="min-w-0 overflow-x-auto">
-        <table className="w-full min-w-[560px] text-left text-sm">
+      <div className={`min-w-0 ${compact ? "overflow-hidden" : "overflow-x-auto"}`}>
+        <table className={`w-full text-left text-sm ${compact ? "table-fixed" : "min-w-[560px]"}`}>
           <thead>
             <tr className="border-b border-border/80">
               {columns.map((c) => (
                 <th
                   key={c.key}
-                  className={`whitespace-nowrap bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground ${
+                  style={c.width ? { width: c.width } : undefined}
+                  className={`${compact ? "px-2.5" : "px-3"} whitespace-nowrap bg-surface-soft/80 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground ${
                     c.align === "right" ? "text-right" : ""
                   }`}
                 >
@@ -48,7 +58,10 @@ export function DataTable<T extends Record<string, unknown>>({
                 {columns.map((c) => (
                   <td
                     key={c.key}
-                    className={`max-w-[240px] truncate px-3 py-2.5 text-foreground/90 ${c.align === "right" ? "num text-right font-medium" : ""}`}
+                    style={c.width ? { width: c.width } : undefined}
+                    className={`${compact ? "px-2.5" : "px-3"} truncate py-2.5 text-foreground/90 ${
+                      compact ? "" : "max-w-[240px]"
+                    } ${c.align === "right" ? "num text-right font-medium" : ""}`}
                     title={c.render ? undefined : String(row[c.key] ?? "")}
                   >
                     {c.render ? c.render(row) : String(row[c.key] ?? "—")}

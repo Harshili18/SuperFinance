@@ -351,11 +351,26 @@ export function Expenses() {
                   </div>
                   {postPayroll.isError ? <p className="mb-2 text-sm text-negative">{(postPayroll.error as Error).message}</p> : null}
                   <DataTable
+                    compact
                     rows={salaryRows as unknown as Record<string, unknown>[]}
                     empty="No salary posted for this month."
                     columns={[
-                      { key: "employee", label: "Employee", render: (r) => String(r.employee || r.name || "") },
-                      { key: "amount", label: "Salary", align: "right", render: (r) => inr(Number(r.amount || r.monthly_salary), false) },
+                      {
+                        key: "employee",
+                        label: "Employee",
+                        render: (r) => (
+                          <span className="block truncate" title={String(r.employee || r.name || "")}>
+                            {String(r.employee || r.name || "")}
+                          </span>
+                        ),
+                      },
+                      {
+                        key: "amount",
+                        label: "Salary",
+                        align: "right",
+                        width: "7.5rem",
+                        render: (r) => inr(Number(r.amount || r.monthly_salary), false),
+                      },
                     ]}
                   />
                 </section>
