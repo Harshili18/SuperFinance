@@ -51,55 +51,78 @@ export function MoneyLine({ data, x = "month", y = "amount", y2, height = "md" }
   );
 }
 
+function truncateLabel(value: unknown, maxLen: number): string {
+  const text = String(value ?? "");
+  if (text.length <= maxLen) return text;
+  return `${text.slice(0, Math.max(1, maxLen - 1))}…`;
+}
+
 export function MoneyBars({
   data,
   x = "label",
   y = "amount",
   height = "md",
   className = "",
-  slanted = false,
+  layout = "vertical",
   showAllTicks = false,
-  maxLabelLen = 14,
+  maxLabelLen = 16,
 }: {
   data: object[];
   x?: string;
   y?: string;
   height?: "sm" | "md" | "fill";
   className?: string;
-  /** Angle x-axis labels so every bar can keep a visible name. */
-  slanted?: boolean;
-  /** Force a tick under every bar (no skipping). */
+  /** Horizontal works better for long camp names. */
+  layout?: "vertical" | "horizontal";
+  /** Force a tick under every bar (vertical layout). */
   showAllTicks?: boolean;
-  /** Truncate long labels when slanted (full value still in tooltip). */
+  /** Truncate long category labels; full value stays in tooltip. */
   maxLabelLen?: number;
 }) {
   const sizeClass = height === "fill" ? "h-full min-h-44" : height === "sm" ? "h-44" : "h-52";
-  const labelTicks = slanted || showAllTicks;
-  const tickFormatter = (value: string) => {
-    const text = String(value ?? "");
-    if (!slanted || text.length <= maxLabelLen) return text;
-    return `${text.slice(0, Math.max(1, maxLabelLen - 1))}…`;
-  };
+  const horizontal = layout === "horizontal";
+
   return (
     <div className={`w-full min-w-0 ${sizeClass} ${className}`.trim()}>
       <ResponsiveContainer>
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: slanted ? 8 : 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
-          <XAxis
-            dataKey={x}
-            interval={labelTicks ? 0 : "preserveStartEnd"}
-            angle={slanted ? -40 : 0}
-            textAnchor={slanted ? "end" : "middle"}
-            height={slanted ? 72 : 30}
-            tick={{ fontSize: slanted ? 10 : 11, fill: TICK }}
-            tickFormatter={tickFormatter}
-            axisLine={false}
-            tickLine={false}
-          />
-          <YAxis tick={{ fontSize: 11, fill: TICK }} tickFormatter={(v) => inr(v)} axisLine={false} tickLine={false} width={56} />
-          <Tooltip contentStyle={tipStyle} formatter={(v: number) => inr(v, false)} />
-          <Bar dataKey={y} fill={PRIMARY} radius={[8, 8, 4, 4]} maxBarSize={36} />
-        </BarChart>
+        {horizontal ? (
+          <BarChart data={data} layout="vertical" margin={{ top: 4, right: 12, left: 4, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke={GRID} horizontal={false} />
+            <XAxis
+              type="number"
+              tick={{ fontSize: 11, fill: TICK }}
+              tickFormatter={(v) => inr(v)}
+              axisLine={false}
+              tickLine={false}
+            />
+            <YAxis
+              type="category"
+              dataKey={x}
+              width={112}
+              interval={0}
+              tick={{ fontSize: 11, fill: TICK }}
+              tickFormatter={(v) => truncateLabel(v, maxLabelLen)}
+              axisLine={false}
+              tickLine={false}
+            />
+            <Tooltip contentStyle={tipStyle} formatter={(v: number) => inr(v, false)} />
+            <Bar dataKey={y} fill={PRIMARY} radius={[4, 8, 8, 4]} maxBarSize={26} />
+          </BarChart>
+        ) : (
+          <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+            <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
+            <XAxis
+              dataKey={x}
+              interval={showAllTicks ? 0 : "preserveStartEnd"}
+              tick={{ fontSize: 11, fill: TICK }}
+              axisLine={false}
+              tickLine={false}
+            />
+            <YAxis tick={{ fontSize: 11, fill: TICK }} tickFormatter={(v) => inr(v)} axisLine={false} tickLine={false} width={56} />
+            <Tooltip contentStyle={tipStyle} formatter={(v: number) => inr(v, false)} />
+            <Bar dataKey={y} fill={PRIMARY} radius={[8, 8, 4, 4]} maxBarSize={36} />
+          </BarChart>
+        )}
       </ResponsiveContainer>
     </div>
   );

@@ -61,7 +61,6 @@ type CampCostBreakdown = {
   key: string;
   label: string;
   amount: number;
-  experts: { name: string; amount: number }[];
 };
 
 type CampCostRow = {
@@ -69,8 +68,6 @@ type CampCostRow = {
   name: string;
   date?: string;
   city?: string | null;
-  client?: string | null;
-  channel?: string;
   location?: string | null;
   campNumber?: string;
   total: number;
@@ -175,7 +172,6 @@ export function Expenses() {
   const [reimbSeed, setReimbSeed] = useState<ReimbSeed | null>(null);
   const [bucket, setBucket] = useState("all");
   const [grain, setGrain] = useState("month");
-  const [statusChip, setStatusChip] = useState("all");
   const [subMonth, setSubMonth] = useState<string | null>(null);
   const [payMonth, setPayMonth] = useState<string | null>(null);
   const [expandedCamp, setExpandedCamp] = useState<string | null>(null);
@@ -186,18 +182,6 @@ export function Expenses() {
   const { data: br } = useQuery({
     queryKey: ["expense-report", filters],
     queryFn: () => api<Breakdown>(`/reports/expenses${toQuery(filters)}`),
-  });
-  const approveExp = useMutation({
-    mutationFn: (id: string) => api(`/expenses/${id}/approve`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries(),
-  });
-  const approveRe = useMutation({
-    mutationFn: (id: string) => api(`/reimbursements/${id}/approve`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries(),
-  });
-  const payRe = useMutation({
-    mutationFn: (id: string) => api(`/reimbursements/${id}/pay`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries(),
   });
   const postPayroll = useMutation({
     mutationFn: () => {
@@ -250,20 +234,16 @@ export function Expenses() {
     () => (br?.reimbursements_by_employee || []).filter((r) => !activePayMonth || r.month === activePayMonth),
     [br?.reimbursements_by_employee, activePayMonth],
   );
-  const shownBills = bucket === "all" ? bills : bills.filter((e) => bucketOf(e) === bucket);
-  const shownClaims = bucket === "reimbursement" || bucket === "all" ? claims : [];
   const campCostRows = useMemo((): CampCostRow[] => {
     type Acc = {
       id: string;
       name: string;
       date?: string;
       city?: string | null;
-      client?: string | null;
-      channel?: string;
       location?: string | null;
       campNumber?: string;
       total: number;
-      byCat: Map<string, { amount: number; experts: Map<string, number> }>;
+      byCat: Map<string, number>;
     };
     const metaById = new Map((campsData?.items || []).map((c) => [c.camp_id, c]));
     const map = new Map<string, Acc>();
@@ -278,8 +258,6 @@ export function Expenses() {
         name: campDisplayName(rawName),
         date: meta?.date,
         city: meta?.city ?? null,
-        client: meta?.client ?? null,
-        channel: meta?.channel,
         location: meta?.location ?? null,
         campNumber: meta?.camp_number,
         total: 0,
@@ -294,26 +272,17 @@ export function Expenses() {
       campName: string | null | undefined,
       category: string,
       amount: number,
-      clinician?: string | null,
     ) => {
       const id = campId || "unassigned";
       const row = ensure(id, campName);
       row.total += amount;
       const cat = (category || "other").toLowerCase();
-      let bucketRow = row.byCat.get(cat);
-      if (!bucketRow) {
-        bucketRow = { amount: 0, experts: new Map() };
-        row.byCat.set(cat, bucketRow);
-      }
-      bucketRow.amount += amount;
-      if (clinician) {
-        bucketRow.experts.set(clinician, (bucketRow.experts.get(clinician) || 0) + amount);
-      }
+      row.byCat.set(cat, (row.byCat.get(cat) || 0) + amount);
     };
 
     for (const e of bills) {
       if (bucketOf(e) !== "camp") continue;
-      addLine(e.camp_id, e.camp, e.subcategory || e.category, Number(e.amount || 0), e.clinician);
+      addLine(e.camp_id, e.camp, e.subcategory || e.category, Number(e.amount || 0));
     }
     for (const r of claims) {
       if (!(r.camp_id || r.kind === "camp")) continue;
@@ -326,19 +295,14 @@ export function Expenses() {
         name: row.name,
         date: row.date,
         city: row.city,
-        client: row.client,
-        channel: row.channel,
         location: row.location,
         campNumber: row.campNumber,
         total: row.total,
         breakdown: Array.from(row.byCat.entries())
-          .map(([key, v]) => ({
+          .map(([key, amount]) => ({
             key,
             label: prettyCampCategory(key),
-            amount: v.amount,
-            experts: Array.from(v.experts.entries())
-              .map(([name, amount]) => ({ name, amount }))
-              .sort((a, b) => b.amount - a.amount),
+            amount,
           }))
           .sort((a, b) => b.amount - a.amount),
       }))
@@ -364,36 +328,6 @@ export function Expenses() {
           }
           return { label: r.key, amount: r.amount };
         });
-
-  const rows = useMemo(() => {
-    const a = shownBills.map((e) => ({
-      id: e.id,
-      date: e.date,
-      type: e.clinician ? "Clinician" : e.camp ? "Camp" : bucketOf(e),
-      who: e.employee || e.clinician || e.camp || "—",
-      category: e.subcategory || e.category,
-      amount: e.amount,
-      status: e.status,
-      source: "expense" as const,
-    }));
-    const b = shownClaims.map((r) => ({
-      id: r.id,
-      date: r.date,
-      type: r.kind === "camp" ? "Camp claim" : "Monthly claim",
-      who: r.employee,
-      category: r.category,
-      amount: r.amount,
-      status: r.status,
-      source: "reimbursement" as const,
-    }));
-    const all = [...a, ...b].sort((x, y) => (x.date < y.date ? 1 : -1));
-    if (statusChip === "all") return all;
-    if (statusChip === "pending") return all.filter((r) => r.status === "submitted");
-    if (statusChip === "approved_unpaid") return all.filter((r) => r.status === "approved");
-    if (statusChip === "paid") return all.filter((r) => r.status === "paid");
-    if (statusChip === "rejected") return all.filter((r) => r.status === "rejected");
-    return all;
-  }, [shownBills, shownClaims, statusChip]);
 
   return (
     <div className="min-w-0">
@@ -459,22 +393,6 @@ export function Expenses() {
           />
         </div>
       ) : null}
-      {bucket !== "camp" ? (
-        <div className="mt-3">
-          <Chips
-            value={statusChip}
-            onChange={setStatusChip}
-            options={[
-              { id: "all", label: "All statuses" },
-              { id: "pending", label: "Pending" },
-              { id: "approved_unpaid", label: "Approved unpaid" },
-              { id: "paid", label: "Paid" },
-              { id: "rejected", label: "Rejected" },
-            ]}
-          />
-        </div>
-      ) : null}
-
       <div className="mt-3 grid items-stretch gap-3 lg:grid-cols-2">
         <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
           <KpiCard className="h-full" label="Total" kpi={{ value: br?.total || 0 }} />
@@ -497,7 +415,12 @@ export function Expenses() {
           actions={<Chips value={grain} onChange={setGrain} options={PERIODS} />}
         >
           <div className="min-h-0 flex-1">
-            <MoneyBars data={chart} height="fill" slanted={grain === "camp"} showAllTicks />
+            <MoneyBars
+              data={chart}
+              height="fill"
+              layout={grain === "camp" ? "horizontal" : "vertical"}
+              showAllTicks={grain === "month"}
+            />
           </div>
         </Panel>
       </div>
@@ -506,7 +429,7 @@ export function Expenses() {
         <Chips value={bucket} onChange={setBucket} options={BUCKETS} />
         {bucket === "camp" ? (
           <p className="mt-2 text-xs text-muted-foreground">
-            One row per camp with total cost. Expand a camp for diagnostic, stay, travel, phlebo, experts and other line items.
+            One row per camp with total cost. Expand a camp for diagnostic, stay, travel, phlebo and other line items.
           </p>
         ) : null}
 
@@ -669,15 +592,13 @@ export function Expenses() {
             ) : (
               <div className="surface-card min-w-0 overflow-hidden">
                 <div className="min-w-0 overflow-x-auto">
-                  <table className="w-full min-w-[720px] text-left text-sm">
+                  <table className="w-full min-w-[520px] text-left text-sm">
                     <thead>
                       <tr className="border-b border-border/80">
                         <th className="w-10 bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground" />
                         <th className="bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Camp</th>
                         <th className="bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Date</th>
                         <th className="bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">City</th>
-                        <th className="bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Client</th>
-                        <th className="bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Channel</th>
                         <th className="bg-surface-soft/80 px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Total cost</th>
                       </tr>
                     </thead>
@@ -693,7 +614,7 @@ export function Expenses() {
                               <td className="px-3 py-2.5 text-muted-foreground">
                                 <ChevronDown size={16} className={`transition ${open ? "rotate-180" : ""}`} />
                               </td>
-                              <td className="max-w-[240px] truncate px-3 py-2.5 font-medium text-foreground/90" title={camp.name}>
+                              <td className="max-w-[280px] truncate px-3 py-2.5 font-medium text-foreground/90" title={camp.name}>
                                 <div className="flex min-w-0 flex-col">
                                   <span className="truncate">{camp.name}</span>
                                   {camp.campNumber || camp.location ? (
@@ -705,78 +626,38 @@ export function Expenses() {
                               </td>
                               <td className="whitespace-nowrap px-3 py-2.5 text-foreground/90">{camp.date || "—"}</td>
                               <td className="px-3 py-2.5 text-foreground/90">{camp.city || "—"}</td>
-                              <td className="max-w-[180px] truncate px-3 py-2.5 text-foreground/90" title={camp.client || ""}>
-                                {camp.client || "—"}
-                              </td>
-                              <td className="px-3 py-2.5 uppercase tracking-wide text-foreground/90">{camp.channel || "—"}</td>
                               <td className="num px-3 py-2.5 text-right font-medium text-foreground/90">{inr(camp.total, false)}</td>
                             </tr>
                             {open ? (
                               <tr className="border-b border-border/50 bg-surface-soft/40">
-                                <td colSpan={7} className="px-3 py-3">
-                                  <div className="grid gap-3 lg:grid-cols-2">
-                                    <div className="min-w-0 rounded-xl border border-border/70 bg-card p-3">
-                                      <div className="mb-2 flex items-center justify-between gap-2">
-                                        <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Cost breakdown</h3>
-                                        {camp.id !== "unassigned" ? (
-                                          <Link
-                                            to={`/camps/${camp.id}`}
-                                            className="text-xs font-semibold text-primary"
-                                            onClick={(e) => e.stopPropagation()}
-                                          >
-                                            Open camp
-                                          </Link>
-                                        ) : null}
-                                      </div>
-                                      <table className="w-full text-sm">
-                                        <tbody>
-                                          {camp.breakdown.map((line) => (
-                                            <tr key={line.key} className="border-b border-border/40 last:border-0">
-                                              <td className="py-1.5 pr-3 text-foreground/90">{line.label}</td>
-                                              <td className="num py-1.5 text-right font-medium">{inr(line.amount, false)}</td>
-                                            </tr>
-                                          ))}
-                                          <tr>
-                                            <td className="pt-2 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Total</td>
-                                            <td className="num pt-2 text-right font-semibold">{inr(camp.total, false)}</td>
+                                <td colSpan={5} className="px-3 py-3">
+                                  <div className="min-w-0 rounded-xl border border-border/70 bg-card p-3">
+                                    <div className="mb-2 flex items-center justify-between gap-2">
+                                      <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Cost breakdown</h3>
+                                      {camp.id !== "unassigned" ? (
+                                        <Link
+                                          to={`/camps/${camp.id}`}
+                                          className="text-xs font-semibold text-primary"
+                                          onClick={(e) => e.stopPropagation()}
+                                        >
+                                          Open camp
+                                        </Link>
+                                      ) : null}
+                                    </div>
+                                    <table className="w-full text-sm">
+                                      <tbody>
+                                        {camp.breakdown.map((line) => (
+                                          <tr key={line.key} className="border-b border-border/40 last:border-0">
+                                            <td className="py-1.5 pr-3 text-foreground/90">{line.label}</td>
+                                            <td className="num py-1.5 text-right font-medium">{inr(line.amount, false)}</td>
                                           </tr>
-                                        </tbody>
-                                      </table>
-                                    </div>
-                                    <div className="min-w-0 rounded-xl border border-border/70 bg-card p-3">
-                                      <h3 className="mb-2 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Experts on this camp</h3>
-                                      {(() => {
-                                        const experts = camp.breakdown.flatMap((line) =>
-                                          line.experts.map((ex) => ({
-                                            ...ex,
-                                            role: line.label,
-                                          })),
-                                        );
-                                        if (!experts.length) {
-                                          return <p className="text-sm text-muted-foreground">No doctor or nutritionist payouts linked yet.</p>;
-                                        }
-                                        return (
-                                          <table className="w-full text-sm">
-                                            <thead>
-                                              <tr className="border-b border-border/50 text-[11px] uppercase tracking-[0.06em] text-muted-foreground">
-                                                <th className="pb-1.5 text-left font-semibold">Name</th>
-                                                <th className="pb-1.5 text-left font-semibold">For</th>
-                                                <th className="pb-1.5 text-right font-semibold">Amount</th>
-                                              </tr>
-                                            </thead>
-                                            <tbody>
-                                              {experts.map((ex) => (
-                                                <tr key={`${ex.name}-${ex.role}`} className="border-b border-border/40 last:border-0">
-                                                  <td className="py-1.5 pr-3 text-foreground/90">{ex.name}</td>
-                                                  <td className="py-1.5 pr-3 text-muted-foreground">{ex.role}</td>
-                                                  <td className="num py-1.5 text-right font-medium">{inr(ex.amount, false)}</td>
-                                                </tr>
-                                              ))}
-                                            </tbody>
-                                          </table>
-                                        );
-                                      })()}
-                                    </div>
+                                        ))}
+                                        <tr>
+                                          <td className="pt-2 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Total</td>
+                                          <td className="num pt-2 text-right font-semibold">{inr(camp.total, false)}</td>
+                                        </tr>
+                                      </tbody>
+                                    </table>
                                   </div>
                                 </td>
                               </tr>
@@ -790,40 +671,7 @@ export function Expenses() {
               </div>
             )}
           </div>
-        ) : (
-          <div className="mt-3">
-            <h2 className="mb-2 text-sm font-semibold">All entries</h2>
-            <DataTable
-              rows={rows as unknown as Record<string, unknown>[]}
-              empty="Nothing in this filter yet."
-              columns={[
-                { key: "date", label: "Date" },
-                { key: "type", label: "Type", render: (r) => <Pill>{String(r.type)}</Pill> },
-                { key: "who", label: "Who / camp" },
-                { key: "category", label: "For" },
-                { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
-                { key: "status", label: "Status" },
-                {
-                  key: "id",
-                  label: "",
-                  align: "right",
-                  render: (r) => {
-                    if (r.source === "expense" && r.status === "submitted") {
-                      return <button className="text-xs font-semibold text-primary" onClick={() => approveExp.mutate(String(r.id))}>Approve</button>;
-                    }
-                    if (r.source === "reimbursement" && r.status === "submitted") {
-                      return <button className="text-xs font-semibold text-primary" onClick={() => approveRe.mutate(String(r.id))}>Approve</button>;
-                    }
-                    if (r.source === "reimbursement" && r.status === "approved") {
-                      return <button className="text-xs font-semibold text-primary" onClick={() => payRe.mutate(String(r.id))}>Pay</button>;
-                    }
-                    return null;
-                  },
-                },
-              ]}
-            />
-          </div>
-        )}
+        ) : null}
       </section>
     </div>
   );
