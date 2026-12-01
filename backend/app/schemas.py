@@ -103,6 +103,10 @@ class ExpenseIn(BaseModel):
     description: str | None = None
 
 
+class ExpenseBulkIn(BaseModel):
+    items: list[ExpenseIn]
+
+
 class InvoiceItemIn(BaseModel):
     description: str
     package_id: str | None = None
@@ -178,6 +182,10 @@ class ReimbursementIn(BaseModel):
     client_id: str | None = None
     period_year: int | None = None
     period_month: int | None = None
+
+
+class ReimbursementBulkIn(BaseModel):
+    items: list[ReimbursementIn]
 
 
 class CampTravellerIn(BaseModel):

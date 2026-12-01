@@ -51,9 +51,22 @@ export function MoneyLine({ data, x = "month", y = "amount", y2, height = "md" }
   );
 }
 
-export function MoneyBars({ data, x = "label", y = "amount", height = "md" }: { data: object[]; x?: string; y?: string; height?: "sm" | "md" }) {
+export function MoneyBars({
+  data,
+  x = "label",
+  y = "amount",
+  height = "md",
+  className = "",
+}: {
+  data: object[];
+  x?: string;
+  y?: string;
+  height?: "sm" | "md" | "fill";
+  className?: string;
+}) {
+  const sizeClass = height === "fill" ? "h-full min-h-44" : height === "sm" ? "h-44" : "h-52";
   return (
-    <div className={`w-full min-w-0 ${height === "sm" ? "h-44" : "h-52"}`}>
+    <div className={`w-full min-w-0 ${sizeClass} ${className}`.trim()}>
       <ResponsiveContainer>
         <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
@@ -91,12 +104,27 @@ export function MoneyPie({ data, showLegend = true }: { data: { name: string; va
   );
 }
 
-export function Panel({ title, children, description }: { title: string; description?: string; children: React.ReactNode }) {
+export function Panel({
+  title,
+  children,
+  description,
+  actions,
+  className = "",
+}: {
+  title: string;
+  description?: string;
+  actions?: React.ReactNode;
+  className?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <section className="surface-card min-w-0 p-3.5 md:p-4">
-      <div className="mb-3">
-        <h3 className="text-sm font-semibold tracking-tight text-foreground">{title}</h3>
-        {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
+    <section className={`surface-card min-w-0 p-3.5 md:p-4 ${className}`.trim()}>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-sm font-semibold tracking-tight text-foreground">{title}</h3>
+          {description ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : null}
+        </div>
+        {actions ? <div className="shrink-0">{actions}</div> : null}
       </div>
       {children}
     </section>

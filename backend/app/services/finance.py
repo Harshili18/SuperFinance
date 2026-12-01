@@ -1067,7 +1067,12 @@ def expense_breakdown(db: Session, f: Filters) -> dict:
     camp_names = {c.id: c.name for c in db.scalars(select(Camp).where(Camp.org_id == f.org_id)).all()} if by_camp else {}
     emp_names = {e.id: e.name for e in db.scalars(select(Employee).where(Employee.org_id == f.org_id)).all()}
 
-    salary_stmt = select(SalaryRecord.employee_id, func.coalesce(func.sum(SalaryRecord.gross), 0)).where(SalaryRecord.org_id == f.org_id)
+    salary_stmt = select(
+        SalaryRecord.employee_id,
+        SalaryRecord.period_year,
+        SalaryRecord.period_month,
+        func.coalesce(func.sum(SalaryRecord.gross), 0),
+    ).where(SalaryRecord.org_id == f.org_id)
     if f.date_from:
         salary_stmt = salary_stmt.where(
             or_(
@@ -1082,51 +1087,70 @@ def expense_breakdown(db: Session, f: Filters) -> dict:
                 and_(SalaryRecord.period_year == f.date_to.year, SalaryRecord.period_month <= f.date_to.month),
             )
         )
-    salary_rows = db.execute(salary_stmt.group_by(SalaryRecord.employee_id)).all()
+    salary_rows = db.execute(
+        salary_stmt.group_by(SalaryRecord.employee_id, SalaryRecord.period_year, SalaryRecord.period_month)
+    ).all()
 
+    reimb_month = func.strftime("%Y-%m", Reimbursement.claim_date)
+    if db.bind and db.bind.dialect.name == "postgresql":
+        reimb_month = func.to_char(Reimbursement.claim_date, "YYYY-MM")
     reimb_stmt = select(
         Reimbursement.employee_id,
         Reimbursement.kind,
+        Reimbursement.category,
         Reimbursement.status,
+        reimb_month.label("month"),
         func.coalesce(func.sum(Reimbursement.amount), 0),
     ).where(Reimbursement.org_id == f.org_id)
     if f.date_from:
         reimb_stmt = reimb_stmt.where(Reimbursement.claim_date >= f.date_from)
     if f.date_to:
         reimb_stmt = reimb_stmt.where(Reimbursement.claim_date <= f.date_to)
-    reimb_rows = db.execute(reimb_stmt.group_by(Reimbursement.employee_id, Reimbursement.kind, Reimbursement.status)).all()
-    reimb_by_emp: dict[str, dict] = {}
-    for emp_id, kind, status, total in reimb_rows:
+    reimb_rows = db.execute(
+        reimb_stmt.group_by(
+            Reimbursement.employee_id,
+            Reimbursement.kind,
+            Reimbursement.category,
+            Reimbursement.status,
+            reimb_month,
+        )
+    ).all()
+    reimb_by_emp: dict[tuple[str, str], dict] = {}
+    for emp_id, kind, category, status, month, total in reimb_rows:
+        month_key = month or ""
         row = reimb_by_emp.setdefault(
-            emp_id,
+            (emp_id, month_key),
             {
                 "employee_id": emp_id,
                 "employee": emp_names.get(emp_id, "Staff"),
-                "monthly": 0.0,
+                "month": month_key,
+                "travel": 0.0,
+                "wifi": 0.0,
                 "camp": 0.0,
+                "other": 0.0,
                 "total": 0.0,
-                "claimed": 0.0,
-                "approved": 0.0,
                 "paid": 0.0,
                 "pending": 0.0,
-                "rejected": 0.0,
             },
         )
         amt = money(D(total))
-        key = "camp" if kind == "camp" else "monthly"
-        row[key] += amt
+        cat = (category or "other").lower()
+        if (kind or "").lower() == "camp":
+            row["camp"] += amt
+        elif cat == "travel":
+            row["travel"] += amt
+        elif cat in {"wifi", "internet"}:
+            row["wifi"] += amt
+        else:
+            row["other"] += amt
         row["total"] += amt
-        row["claimed"] += amt
         st = (status or "submitted").lower()
         if st == "paid":
             row["paid"] += amt
-        elif st == "approved":
-            row["approved"] += amt
-            row["pending"] += amt  # approved-but-unpaid sits in pending for payment
-        elif st == "rejected":
-            row["rejected"] += amt
-        else:
+        elif st != "rejected":
             row["pending"] += amt
+    for row in reimb_by_emp.values():
+        row["status"] = "pending" if row["pending"] > 0 else "paid"
 
     sub_stmt = select(Expense).where(
         Expense.org_id == f.org_id,
@@ -1156,12 +1180,20 @@ def expense_breakdown(db: Session, f: Filters) -> dict:
         "by_camp": [{"key": k, "label": camp_names.get(k, k), "amount": round(v, 2)} for k, v in sorted(by_camp.items(), key=lambda x: -x[1])],
         "by_category": [{"key": k, "amount": round(v, 2)} for k, v in sorted(by_category.items(), key=lambda x: -x[1])],
         "salary_by_employee": [
-            {"id": eid, "employee_id": eid, "employee": emp_names.get(eid, "Staff"), "amount": money(D(amt))}
-            for eid, amt in salary_rows
+            {
+                "id": f"{eid}-{year}-{month}",
+                "employee_id": eid,
+                "employee": emp_names.get(eid, "Staff"),
+                "amount": money(D(amt)),
+                "period": f"{int(year):04d}-{int(month):02d}",
+                "period_year": int(year),
+                "period_month": int(month),
+            }
+            for eid, year, month, amt in salary_rows
         ],
         "reimbursements_by_employee": sorted(
-            [{**r, "id": r["employee_id"]} for r in reimb_by_emp.values()],
-            key=lambda x: -x["total"],
+            [{**r, "id": f"{r['employee_id']}-{r['month']}"} for r in reimb_by_emp.values()],
+            key=lambda x: (-x["total"], x.get("month") or "", x.get("employee") or ""),
         ),
         "subscriptions": subscriptions,
     }

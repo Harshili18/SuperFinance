@@ -8,7 +8,14 @@ import { PageHeader } from "../components/AppShell";
 import { KpiCard } from "../components/KpiCard";
 import { MoneyBars, Panel } from "../components/Charts";
 import { Chips, Pill } from "../components/FormKit";
-import { ExpenseForm, MonthlyClaimForm } from "../components/MoneyForms";
+import {
+  ExpenseExcelImport,
+  ExpenseForm,
+  type ExpenseSeed,
+  MonthlyClaimForm,
+  ReimbExcelImport,
+  type ReimbSeed,
+} from "../components/MoneyForms";
 
 type Exp = {
   id: string;
@@ -42,8 +49,25 @@ type Breakdown = {
   by_year: { key: string; amount: number }[];
   by_camp: { key: string; label: string; amount: number }[];
   by_category: { key: string; amount: number }[];
-  salary_by_employee: { employee_id: string; employee: string; amount: number }[];
-  reimbursements_by_employee: { employee: string; monthly: number; camp: number; total: number }[];
+  salary_by_employee: {
+    employee_id: string;
+    employee: string;
+    amount: number;
+    period?: string;
+    period_year?: number;
+    period_month?: number;
+  }[];
+  reimbursements_by_employee: {
+    employee: string;
+    month?: string;
+    travel?: number;
+    wifi?: number;
+    camp: number;
+    other?: number;
+    total: number;
+    status?: string;
+    monthly?: number;
+  }[];
   subscriptions: { id: string; date: string; tool: string; description: string; amount: number; status: string }[];
 };
 
@@ -60,8 +84,6 @@ const BUCKETS = [
 
 const PERIODS = [
   { id: "month", label: "Month" },
-  { id: "quarter", label: "Quarter" },
-  { id: "year", label: "Year" },
   { id: "camp", label: "Camp" },
 ];
 
@@ -78,9 +100,13 @@ export function Expenses() {
   const qc = useQueryClient();
   const { filters } = useFilters();
   const [open, setOpen] = useState<"none" | "bill" | "monthly">("none");
+  const [expenseSeed, setExpenseSeed] = useState<ExpenseSeed | null>(null);
+  const [reimbSeed, setReimbSeed] = useState<ReimbSeed | null>(null);
   const [bucket, setBucket] = useState("all");
   const [grain, setGrain] = useState("month");
   const [statusChip, setStatusChip] = useState("all");
+  const [subMonth, setSubMonth] = useState<string | null>(null);
+  const [payMonth, setPayMonth] = useState<string | null>(null);
   const { data: exp } = useQuery({ queryKey: ["expenses"], queryFn: () => api<{ items: Exp[] }>("/expenses") });
   const { data: reimb } = useQuery({ queryKey: ["reimb"], queryFn: () => api<{ items: Reimb[] }>("/reimbursements") });
   const { data: emps } = useQuery({ queryKey: ["employees"], queryFn: () => api<{ items: Emp[] }>("/employees") });
@@ -110,10 +136,50 @@ export function Expenses() {
 
   const bills = exp?.items || [];
   const claims = reimb?.items || [];
+  const subscriptions = br?.subscriptions || [];
+  const subMonths = useMemo(() => {
+    const keys = new Set(subscriptions.map((s) => s.date.slice(0, 7)).filter(Boolean));
+    return Array.from(keys).sort().reverse();
+  }, [subscriptions]);
+  const activeSubMonth = subMonth && subMonths.includes(subMonth) ? subMonth : subMonths[0] || "";
+  const filteredSubscriptions = useMemo(
+    () => (activeSubMonth ? subscriptions.filter((s) => s.date.startsWith(activeSubMonth)) : subscriptions),
+    [subscriptions, activeSubMonth],
+  );
+  const payMonths = useMemo(() => {
+    const keys = new Set<string>();
+    for (const s of br?.salary_by_employee || []) {
+      if (s.period) keys.add(s.period);
+    }
+    for (const r of br?.reimbursements_by_employee || []) {
+      if (r.month) keys.add(r.month);
+    }
+    if (!keys.size) {
+      const now = new Date();
+      keys.add(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
+    }
+    return Array.from(keys).sort().reverse();
+  }, [br?.salary_by_employee, br?.reimbursements_by_employee]);
+  const activePayMonth = payMonth && payMonths.includes(payMonth) ? payMonth : payMonths[0] || "";
+  const salaryRows = useMemo(() => {
+    const posted = (br?.salary_by_employee || []).filter((s) => !activePayMonth || s.period === activePayMonth);
+    if (posted.length) return posted;
+    // Fallback to employee roster for the selected month when payroll isn't posted yet
+    return (emps?.items || []).map((e) => ({
+      id: e.id,
+      employee_id: e.id,
+      employee: e.name,
+      amount: e.monthly_salary,
+      period: activePayMonth,
+    }));
+  }, [br?.salary_by_employee, emps?.items, activePayMonth]);
+  const reimbRows = useMemo(
+    () => (br?.reimbursements_by_employee || []).filter((r) => !activePayMonth || r.month === activePayMonth),
+    [br?.reimbursements_by_employee, activePayMonth],
+  );
   const shownBills = bucket === "all" ? bills : bills.filter((e) => bucketOf(e) === bucket);
   const shownClaims = bucket === "reimbursement" || bucket === "all" ? claims : [];
-  const series =
-    grain === "quarter" ? br?.by_quarter : grain === "year" ? br?.by_year : grain === "camp" ? br?.by_camp : br?.by_month;
+  const series = grain === "camp" ? br?.by_camp : br?.by_month;
   const chart = (series || []).map((r) => ({ label: "label" in r ? r.label || r.key : r.key, amount: r.amount }));
 
   const rows = useMemo(() => {
@@ -155,21 +221,61 @@ export function Expenses() {
           <>
             <button
               className={open === "monthly" ? "btn-primary" : "btn-secondary"}
-              onClick={() => setOpen("monthly")}
+              onClick={() => {
+                setExpenseSeed(null);
+                setOpen("monthly");
+              }}
             >
               Reimbursement
             </button>
             <button
               className={open === "bill" ? "btn-primary" : "btn-secondary"}
-              onClick={() => setOpen("bill")}
+              onClick={() => {
+                setReimbSeed(null);
+                setOpen("bill");
+              }}
             >
               Add expense
             </button>
           </>
         }
       />
-      {open === "bill" ? <div className="mt-3"><ExpenseForm onDone={() => setOpen("none")} /></div> : null}
-      {open === "monthly" ? <div className="mt-3"><MonthlyClaimForm onDone={() => setOpen("none")} /></div> : null}
+      {open === "bill" ? (
+        <div className="mt-3">
+          <ExpenseExcelImport
+            onSingle={(seed) => setExpenseSeed({ ...seed })}
+            onBulkDone={() => {
+              setExpenseSeed(null);
+              setOpen("none");
+            }}
+          />
+          <ExpenseForm
+            seed={expenseSeed}
+            onDone={() => {
+              setExpenseSeed(null);
+              setOpen("none");
+            }}
+          />
+        </div>
+      ) : null}
+      {open === "monthly" ? (
+        <div className="mt-3">
+          <ReimbExcelImport
+            onSingle={(seed) => setReimbSeed({ ...seed })}
+            onBulkDone={() => {
+              setReimbSeed(null);
+              setOpen("none");
+            }}
+          />
+          <MonthlyClaimForm
+            seed={reimbSeed}
+            onDone={() => {
+              setReimbSeed(null);
+              setOpen("none");
+            }}
+          />
+        </div>
+      ) : null}
       <div className="mt-3">
         <Chips
           value={statusChip}
@@ -184,123 +290,181 @@ export function Expenses() {
         />
       </div>
 
-      <div className="mt-3 grid gap-3 lg:grid-cols-[1.1fr_1fr]">
-        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <KpiCard label="Total" kpi={{ value: br?.total || 0 }} />
-          <KpiCard label="Fixed" kpi={{ value: br?.buckets.fixed || 0 }} sub="Rent, office, insurance" />
-          <KpiCard label="Salary" kpi={{ value: br?.buckets.salary || 0 }} />
-          <KpiCard label="Reimbursements" kpi={{ value: br?.buckets.reimbursement || 0 }} />
-          <KpiCard label="AI / software" kpi={{ value: br?.buckets.subscription || 0 }} sub="Cursor, Claude, Figma" />
-          <KpiCard label="Camp costs" kpi={{ value: br?.buckets.camp || 0 }} />
+      <div className="mt-3 grid items-stretch gap-3 lg:grid-cols-2">
+        <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3">
+          <KpiCard className="h-full" label="Total" kpi={{ value: br?.total || 0 }} />
+          <KpiCard className="h-full" label="Fixed" kpi={{ value: br?.buckets.fixed || 0 }} sub="Rent, office, insurance" />
+          <KpiCard className="h-full" label="Salary" kpi={{ value: br?.buckets.salary || 0 }} />
+          <KpiCard className="h-full" label="Reimbursements" kpi={{ value: br?.buckets.reimbursement || 0 }} />
+          <KpiCard className="h-full" label="AI / software" kpi={{ value: br?.buckets.subscription || 0 }} sub="Cursor, Claude, Figma" />
+          <KpiCard className="h-full" label="Camp costs" kpi={{ value: br?.buckets.camp || 0 }} />
         </div>
-        <div className="min-w-0">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <Chips value={bucket} onChange={setBucket} options={BUCKETS} />
-            <Chips value={grain} onChange={setGrain} options={PERIODS} />
+        <Panel
+          className="flex h-full min-h-0 flex-col"
+          title={`Spend by ${grain}`}
+          actions={<Chips value={grain} onChange={setGrain} options={PERIODS} />}
+        >
+          <div className="min-h-0 flex-1">
+            <MoneyBars data={chart} height="fill" />
           </div>
-          <Panel title={`Spend by ${grain}`}>
-            <MoneyBars data={chart} height="sm" />
-          </Panel>
-        </div>
+        </Panel>
       </div>
 
-      {(bucket === "all" || bucket === "salary" || bucket === "reimbursement") ? (
-        <div className="mt-3 grid gap-3 lg:grid-cols-2">
-          {bucket === "all" || bucket === "salary" ? (
-            <section className="surface-card p-3.5 md:p-4">
-              <div className="mb-2.5 flex items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-semibold tracking-tight">Salary by employee</h2>
-                  <p className="text-xs text-muted-foreground">Posted payroll for the selected period</p>
-                </div>
-                <button className="btn-secondary h-8 text-xs" onClick={() => postPayroll.mutate()} disabled={postPayroll.isPending}>
-                  {postPayroll.isPending ? "Posting…" : "Post this month"}
-                </button>
+      <section className="mt-4">
+        <Chips value={bucket} onChange={setBucket} options={BUCKETS} />
+
+        {(bucket === "all" || bucket === "salary" || bucket === "reimbursement") ? (
+          <div className="mt-3">
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">Salary & reimbursements for the selected month</p>
+              <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                <span className="font-medium">Month</span>
+                <select
+                  className="h-8 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15"
+                  value={activePayMonth}
+                  onChange={(e) => setPayMonth(e.target.value)}
+                  disabled={!payMonths.length}
+                >
+                  {payMonths.map((ym) => {
+                    const [y, m] = ym.split("-").map(Number);
+                    const label = new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
+                    return (
+                      <option key={ym} value={ym}>
+                        {label}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            </div>
+            <div className="grid gap-3 lg:grid-cols-3">
+              {bucket === "all" || bucket === "salary" ? (
+                <section className={`surface-card p-3.5 md:p-4 ${bucket === "salary" ? "lg:col-span-3" : "lg:col-span-1"}`}>
+                  <div className="mb-2.5 flex items-center justify-between gap-3">
+                    <div>
+                      <h2 className="text-sm font-semibold tracking-tight">Salary by employee</h2>
+                      <p className="text-xs text-muted-foreground">Posted payroll for the selected month</p>
+                    </div>
+                    <button className="btn-secondary h-8 text-xs" onClick={() => postPayroll.mutate()} disabled={postPayroll.isPending}>
+                      {postPayroll.isPending ? "Posting…" : "Post this month"}
+                    </button>
+                  </div>
+                  {postPayroll.isError ? <p className="mb-2 text-sm text-negative">{(postPayroll.error as Error).message}</p> : null}
+                  <DataTable
+                    rows={salaryRows as unknown as Record<string, unknown>[]}
+                    empty="No salary posted for this month."
+                    columns={[
+                      { key: "employee", label: "Employee", render: (r) => String(r.employee || r.name || "") },
+                      { key: "amount", label: "Salary", align: "right", render: (r) => inr(Number(r.amount || r.monthly_salary), false) },
+                    ]}
+                  />
+                </section>
+              ) : null}
+
+              {bucket === "all" || bucket === "reimbursement" ? (
+                <section className={`surface-card p-3.5 md:p-4 ${bucket === "reimbursement" ? "lg:col-span-3" : "lg:col-span-2"}`}>
+                  <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Reimbursements by employee</h2>
+                  <p className="mb-2.5 text-xs text-muted-foreground">Travel, wifi, camp and other claims</p>
+                  <DataTable
+                    rows={reimbRows as unknown as Record<string, unknown>[]}
+                    empty="No reimbursements in this month."
+                    columns={[
+                      { key: "employee", label: "Employee" },
+                      { key: "travel", label: "Travel", align: "right", render: (r) => inr(Number(r.travel || 0), false) },
+                      { key: "wifi", label: "Internet (wifi)", align: "right", render: (r) => inr(Number(r.wifi || 0), false) },
+                      { key: "camp", label: "Camp", align: "right", render: (r) => inr(Number(r.camp || 0), false) },
+                      { key: "other", label: "Other total", align: "right", render: (r) => inr(Number(r.other || 0), false) },
+                      {
+                        key: "status",
+                        label: "Status",
+                        render: (r) => <Pill>{String(r.status || "pending")}</Pill>,
+                      },
+                    ]}
+                  />
+                </section>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+
+        {bucket === "all" || bucket === "subscription" ? (
+          <section className="surface-card mt-3 p-3.5 md:p-4">
+            <div className="mb-2.5 flex flex-wrap items-start justify-between gap-3">
+              <div className="min-w-0">
+                <h2 className="text-sm font-semibold tracking-tight">AI & software subscriptions</h2>
+                <p className="mt-0.5 text-xs text-muted-foreground">Cursor, Claude, Figma — add any other tool as an expense</p>
               </div>
-              {postPayroll.isError ? <p className="mb-2 text-sm text-negative">{(postPayroll.error as Error).message}</p> : null}
-              <DataTable
-                rows={(br?.salary_by_employee.length ? br.salary_by_employee : (emps?.items || []).map((e) => ({ ...e, employee: e.name, amount: e.monthly_salary }))) as unknown as Record<string, unknown>[]}
-                empty="No salary posted."
-                columns={[
-                  { key: "employee", label: "Employee", render: (r) => String(r.employee || r.name || "") },
-                  { key: "amount", label: "Salary", align: "right", render: (r) => inr(Number(r.amount || r.monthly_salary), false) },
-                ]}
-              />
-            </section>
-          ) : null}
+              <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                <span className="font-medium">Month</span>
+                <select
+                  className="h-8 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15"
+                  value={activeSubMonth}
+                  onChange={(e) => setSubMonth(e.target.value)}
+                  disabled={!subMonths.length}
+                >
+                  {!subMonths.length ? <option value="">No months</option> : null}
+                  {subMonths.map((ym) => {
+                    const [y, m] = ym.split("-").map(Number);
+                    const label = new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
+                    return (
+                      <option key={ym} value={ym}>
+                        {label}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            </div>
+            <DataTable
+              rows={filteredSubscriptions as unknown as Record<string, unknown>[]}
+              empty={
+                subscriptions.length
+                  ? "No subscriptions in this month."
+                  : "No subscriptions yet. Add Cursor, Claude or Figma from Add expense."
+              }
+              columns={[
+                { key: "date", label: "Date" },
+                { key: "tool", label: "Tool" },
+                { key: "description", label: "Description" },
+                { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
+                { key: "status", label: "Status" },
+              ]}
+            />
+          </section>
+        ) : null}
 
-          {bucket === "all" || bucket === "reimbursement" ? (
-            <section className="surface-card p-3.5 md:p-4">
-              <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Reimbursements by employee</h2>
-              <p className="mb-2.5 text-xs text-muted-foreground">Monthly claims vs camp claims</p>
-              <DataTable
-                rows={(br?.reimbursements_by_employee || []) as unknown as Record<string, unknown>[]}
-                empty="No reimbursements in this period."
-                columns={[
-                  { key: "employee", label: "Employee" },
-                  { key: "monthly", label: "Monthly", align: "right", render: (r) => inr(Number(r.monthly), false) },
-                  { key: "camp", label: "Camp", align: "right", render: (r) => inr(Number(r.camp), false) },
-                  { key: "claimed", label: "Claimed", align: "right", render: (r) => inr(Number(r.claimed ?? r.total), false) },
-                  { key: "approved", label: "Approved", align: "right", render: (r) => inr(Number(r.approved || 0), false) },
-                  { key: "paid", label: "Paid", align: "right", render: (r) => inr(Number(r.paid || 0), false) },
-                  { key: "pending", label: "Pending", align: "right", render: (r) => inr(Number(r.pending || 0), false) },
-                  { key: "total", label: "Total", align: "right", render: (r) => inr(Number(r.total), false) },
-                ]}
-              />
-            </section>
-          ) : null}
-        </div>
-      ) : null}
-
-      {bucket === "all" || bucket === "subscription" ? (
-        <section className="surface-card mt-3 p-3.5 md:p-4">
-          <h2 className="mb-0.5 text-sm font-semibold tracking-tight">AI & software subscriptions</h2>
-          <p className="mb-2.5 text-xs text-muted-foreground">Cursor, Claude, Figma — add any other tool as an expense</p>
+        <div className="mt-3">
+          <h2 className="mb-2 text-sm font-semibold">All entries</h2>
           <DataTable
-            rows={(br?.subscriptions || []) as unknown as Record<string, unknown>[]}
-            empty="No subscriptions yet. Add Cursor, Claude or Figma from Add expense."
+            rows={rows as unknown as Record<string, unknown>[]}
+            empty="Nothing in this filter yet."
             columns={[
               { key: "date", label: "Date" },
-              { key: "tool", label: "Tool" },
-              { key: "description", label: "Description" },
+              { key: "type", label: "Type", render: (r) => <Pill>{String(r.type)}</Pill> },
+              { key: "who", label: "Who / camp" },
+              { key: "category", label: "For" },
               { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
               { key: "status", label: "Status" },
+              {
+                key: "id",
+                label: "",
+                align: "right",
+                render: (r) => {
+                  if (r.source === "expense" && r.status === "submitted") {
+                    return <button className="text-xs font-semibold text-primary" onClick={() => approveExp.mutate(String(r.id))}>Approve</button>;
+                  }
+                  if (r.source === "reimbursement" && r.status === "submitted") {
+                    return <button className="text-xs font-semibold text-primary" onClick={() => approveRe.mutate(String(r.id))}>Approve</button>;
+                  }
+                  if (r.source === "reimbursement" && r.status === "approved") {
+                    return <button className="text-xs font-semibold text-primary" onClick={() => payRe.mutate(String(r.id))}>Pay</button>;
+                  }
+                  return null;
+                },
+              },
             ]}
           />
-        </section>
-      ) : null}
-
-      <section className="mt-3">
-        <h2 className="mb-2 text-sm font-semibold">All entries</h2>
-        <DataTable
-          rows={rows as unknown as Record<string, unknown>[]}
-          empty="Nothing in this filter yet."
-          columns={[
-            { key: "date", label: "Date" },
-            { key: "type", label: "Type", render: (r) => <Pill>{String(r.type)}</Pill> },
-            { key: "who", label: "Who / camp" },
-            { key: "category", label: "For" },
-            { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
-            { key: "status", label: "Status" },
-            {
-              key: "id",
-              label: "",
-              align: "right",
-              render: (r) => {
-                if (r.source === "expense" && r.status === "submitted") {
-                  return <button className="text-xs font-semibold text-primary" onClick={() => approveExp.mutate(String(r.id))}>Approve</button>;
-                }
-                if (r.source === "reimbursement" && r.status === "submitted") {
-                  return <button className="text-xs font-semibold text-primary" onClick={() => approveRe.mutate(String(r.id))}>Approve</button>;
-                }
-                if (r.source === "reimbursement" && r.status === "approved") {
-                  return <button className="text-xs font-semibold text-primary" onClick={() => payRe.mutate(String(r.id))}>Pay</button>;
-                }
-                return null;
-              },
-            },
-          ]}
-        />
+        </div>
       </section>
     </div>
   );

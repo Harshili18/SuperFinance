@@ -1,8 +1,24 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api, apiUrl } from "../lib/api";
 import { inrExact } from "../lib/format";
 import { Field, PanelForm, inputClass, useLookups } from "./FormKit";
+
+export type ExpenseSeed = {
+  date?: string;
+  amount?: string;
+  category?: string;
+  description?: string | null;
+  camp_id?: string | null;
+  cost_nature?: string;
+};
+
+export type ReimbSeed = {
+  employee_id?: string;
+  category?: string;
+  amount?: string;
+  date?: string;
+};
 
 const CATS_CAMP = [
   ["travel", "Travel"],
@@ -35,17 +51,35 @@ const TOOLS = [
   ["other", "Other tool"],
 ];
 
-export function ExpenseForm({ campId, onDone }: { campId?: string; onDone?: () => void }) {
+export function ExpenseForm({
+  campId,
+  onDone,
+  seed,
+}: {
+  campId?: string;
+  onDone?: () => void;
+  seed?: ExpenseSeed | null;
+}) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
   const cats = campId ? CATS_CAMP : CATS_OPS;
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [amount, setAmount] = useState("");
-  const [category, setCategory] = useState(campId ? "travel" : "rent");
+  const [date, setDate] = useState(seed?.date || new Date().toISOString().slice(0, 10));
+  const [amount, setAmount] = useState(seed?.amount || "");
+  const [category, setCategory] = useState(seed?.category || (campId ? "travel" : "rent"));
   const [tool, setTool] = useState("cursor");
   const [emp, setEmp] = useState("");
-  const [desc, setDesc] = useState("");
-  const [camp, setCamp] = useState(campId || "");
+  const [desc, setDesc] = useState(seed?.description || "");
+  const [camp, setCamp] = useState(seed?.camp_id || campId || "");
+
+  useEffect(() => {
+    if (!seed) return;
+    if (seed.date) setDate(seed.date);
+    if (seed.amount != null) setAmount(String(seed.amount));
+    if (seed.category) setCategory(seed.category);
+    if (seed.description != null) setDesc(seed.description || "");
+    if (seed.camp_id != null) setCamp(seed.camp_id || "");
+  }, [seed]);
+
   const mut = useMutation({
     mutationFn: () =>
       api("/expenses", {
@@ -55,7 +89,7 @@ export function ExpenseForm({ campId, onDone }: { campId?: string; onDone?: () =
           amount: Number(amount),
           category,
           subcategory: category === "software" ? tool : null,
-          cost_nature: camp || campId ? "direct" : "indirect",
+          cost_nature: camp || campId ? "direct" : seed?.cost_nature || "indirect",
           description: desc || (category === "software" ? `${tool} subscription` : null),
           camp_id: camp || null,
           employee_id: category === "salaries" ? emp || null : null,
@@ -75,6 +109,7 @@ export function ExpenseForm({ campId, onDone }: { campId?: string; onDone?: () =
       <Field label="Category">
         <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)}>
           {cats.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          {!cats.some(([v]) => v === category) ? <option value={category}>{category}</option> : null}
         </select>
       </Field>
       {category === "software" ? (
@@ -570,13 +605,22 @@ export function CampTravellerForm({ campId, onDone }: { campId: string; onDone?:
   );
 }
 
-export function MonthlyClaimForm({ onDone }: { onDone?: () => void }) {
+export function MonthlyClaimForm({ onDone, seed }: { onDone?: () => void; seed?: ReimbSeed | null }) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
-  const [emp, setEmp] = useState("");
-  const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [category, setCategory] = useState("travel");
+  const [emp, setEmp] = useState(seed?.employee_id || "");
+  const [amount, setAmount] = useState(seed?.amount || "");
+  const [date, setDate] = useState(seed?.date || new Date().toISOString().slice(0, 10));
+  const [category, setCategory] = useState(seed?.category || "travel");
+
+  useEffect(() => {
+    if (!seed) return;
+    if (seed.employee_id) setEmp(seed.employee_id);
+    if (seed.amount != null) setAmount(String(seed.amount));
+    if (seed.date) setDate(seed.date);
+    if (seed.category) setCategory(seed.category);
+  }, [seed]);
+
   const mut = useMutation({
     mutationFn: () =>
       api("/reimbursements", {
@@ -739,6 +783,408 @@ export function PartnerForm({ onDone }: { onDone?: () => void }) {
       <Field label="Name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></Field>
       <Field label="GSTIN"><input className={inputClass} value={gstin} onChange={(e) => setGstin(e.target.value)} /></Field>
     </PanelForm>
+  );
+}
+
+type ExpenseParseRow = {
+  row: number;
+  date: string;
+  amount: string;
+  category: string;
+  description?: string | null;
+  cost_nature?: string;
+  camp_id?: string | null;
+  errors: string[];
+};
+
+type ReimbParseRow = {
+  row: number;
+  employee: string;
+  employee_id?: string | null;
+  category: string;
+  amount: string;
+  date: string;
+  description?: string | null;
+  errors: string[];
+};
+
+const REIMB_TYPES = [
+  ["travel", "Travel"],
+  ["wifi", "Wifi"],
+  ["company_expense", "Company expense"],
+  ["other", "Other"],
+] as const;
+
+export function ExpenseExcelImport({
+  onSingle,
+  onBulkDone,
+}: {
+  onSingle: (seed: ExpenseSeed) => void;
+  onBulkDone?: () => void;
+}) {
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [rows, setRows] = useState<ExpenseParseRow[] | null>(null);
+
+  const hasErrors = !!rows?.some((r) => r.errors.length);
+
+  const parseFile = async (file: File) => {
+    setBusy(true);
+    setError("");
+    setRows(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await api<{ rows: ExpenseParseRow[] }>("/import/expenses/parse", { method: "POST", body: fd });
+      const parsed = res.rows || [];
+      if (!parsed.length) {
+        setError("No data rows found in that file.");
+        return;
+      }
+      if (parsed.length === 1) {
+        const r = parsed[0];
+        onSingle({
+          date: r.date,
+          amount: r.amount,
+          category: r.category,
+          description: r.description,
+          camp_id: r.camp_id,
+          cost_nature: r.cost_nature,
+        });
+        return;
+      }
+      setRows(parsed);
+    } catch (e) {
+      setError((e as Error).message || "Could not parse file.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const bulk = useMutation({
+    mutationFn: () => {
+      if (!rows || hasErrors) throw new Error("Fix row errors before creating.");
+      return api<{ created: number }>("/import/expenses/bulk", {
+        method: "POST",
+        body: JSON.stringify({
+          items: rows.map((r) => ({
+            expense_date: r.date,
+            amount: Number(r.amount),
+            category: r.category,
+            description: r.description || null,
+            cost_nature: r.cost_nature || "indirect",
+            camp_id: r.camp_id || null,
+          })),
+        }),
+      });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries();
+      setRows(null);
+      onBulkDone?.();
+    },
+  });
+
+  const updateRow = (idx: number, patch: Partial<ExpenseParseRow>) => {
+    setRows((prev) => {
+      if (!prev) return prev;
+      const next = [...prev];
+      const cur = { ...next[idx], ...patch };
+      const errors: string[] = [];
+      if (!cur.date) errors.push("Date is required");
+      if (!cur.amount || Number(cur.amount) <= 0) errors.push("Amount must be positive");
+      if (!cur.category) errors.push("Category is required");
+      else if (!CATS_OPS.some(([v]) => v === cur.category)) errors.push(`Unrecognized category '${cur.category}' — please confirm`);
+      cur.errors = errors;
+      next[idx] = cur;
+      return next;
+    });
+  };
+
+  return (
+    <div className="mb-3 rounded-xl border border-dashed border-border bg-card/60 p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="font-medium">Import Excel / CSV</div>
+          <p className="text-xs text-muted-foreground">Columns: date, amount, category · optional description, nature</p>
+        </div>
+        <label className="btn-secondary cursor-pointer">
+          {busy ? "Reading…" : "Choose file"}
+          <input
+            type="file"
+            accept=".csv,.xlsx,.xlsm"
+            className="hidden"
+            disabled={busy}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void parseFile(file);
+            }}
+          />
+        </label>
+      </div>
+      {error ? <p className="mt-2 text-sm text-negative">{error}</p> : null}
+      {rows ? (
+        <div className="mt-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">{rows.length} rows — review and create</p>
+            <div className="flex gap-2">
+              <button type="button" className="btn-ghost h-8 text-xs" onClick={() => setRows(null)}>Clear</button>
+              <button
+                type="button"
+                className="btn-primary h-8 text-xs"
+                disabled={hasErrors || bulk.isPending}
+                onClick={() => bulk.mutate()}
+              >
+                {bulk.isPending ? "Creating…" : `Create ${rows.length}`}
+              </button>
+            </div>
+          </div>
+          {hasErrors ? <p className="text-xs text-warning">Fix highlighted rows before creating.</p> : null}
+          {bulk.isError ? <p className="text-sm text-negative">{(bulk.error as Error).message}</p> : null}
+          <div className="overflow-x-auto rounded-lg border border-border">
+            <table className="min-w-full text-left text-xs">
+              <thead className="bg-muted/50 text-[11px] uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-2 py-2">Date</th>
+                  <th className="px-2 py-2">Amount</th>
+                  <th className="px-2 py-2">Category</th>
+                  <th className="px-2 py-2">Description</th>
+                  <th className="px-2 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, idx) => (
+                  <tr key={r.row} className={r.errors.length ? "bg-warning/5" : ""}>
+                    <td className="px-2 py-1.5">
+                      <input className={`${inputClass} h-8`} type="date" value={r.date} onChange={(e) => updateRow(idx, { date: e.target.value })} />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <input className={`${inputClass} h-8`} type="number" min="1" value={r.amount} onChange={(e) => updateRow(idx, { amount: e.target.value })} />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <select className={`${inputClass} h-8`} value={r.category} onChange={(e) => updateRow(idx, { category: e.target.value })}>
+                        {CATS_OPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                        {!CATS_OPS.some(([v]) => v === r.category) ? <option value={r.category}>{r.category}</option> : null}
+                      </select>
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <input className={`${inputClass} h-8`} value={r.description || ""} onChange={(e) => updateRow(idx, { description: e.target.value })} />
+                      {r.errors.length ? <p className="mt-0.5 text-[10px] text-warning">{r.errors.join(" · ")}</p> : null}
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <button
+                        type="button"
+                        className="text-xs text-muted-foreground hover:text-foreground"
+                        onClick={() => setRows((prev) => {
+                          const next = prev?.filter((_, i) => i !== idx) || [];
+                          return next.length ? next : null;
+                        })}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+export function ReimbExcelImport({
+  onSingle,
+  onBulkDone,
+}: {
+  onSingle: (seed: ReimbSeed) => void;
+  onBulkDone?: () => void;
+}) {
+  const qc = useQueryClient();
+  const { data: lu } = useLookups();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [rows, setRows] = useState<ReimbParseRow[] | null>(null);
+
+  const hasErrors = !!rows?.some((r) => r.errors.length);
+
+  const parseFile = async (file: File) => {
+    setBusy(true);
+    setError("");
+    setRows(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      const res = await api<{ rows: ReimbParseRow[] }>("/import/reimbursements/parse", { method: "POST", body: fd });
+      const parsed = res.rows || [];
+      if (!parsed.length) {
+        setError("No data rows found in that file.");
+        return;
+      }
+      if (parsed.length === 1) {
+        const r = parsed[0];
+        onSingle({
+          employee_id: r.employee_id || "",
+          category: r.category,
+          amount: r.amount,
+          date: r.date,
+        });
+        return;
+      }
+      setRows(parsed);
+    } catch (e) {
+      setError((e as Error).message || "Could not parse file.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const bulk = useMutation({
+    mutationFn: () => {
+      if (!rows || hasErrors) throw new Error("Fix row errors before creating.");
+      return api<{ created: number }>("/import/reimbursements/bulk", {
+        method: "POST",
+        body: JSON.stringify({
+          items: rows.map((r) => ({
+            employee_id: r.employee_id,
+            claim_date: r.date,
+            kind: "monthly",
+            category: r.category,
+            amount: Number(r.amount),
+            description: r.description || null,
+            period_year: Number(r.date.slice(0, 4)),
+            period_month: Number(r.date.slice(5, 7)),
+          })),
+        }),
+      });
+    },
+    onSuccess: () => {
+      qc.invalidateQueries();
+      setRows(null);
+      onBulkDone?.();
+    },
+  });
+
+  const updateRow = (idx: number, patch: Partial<ReimbParseRow>) => {
+    setRows((prev) => {
+      if (!prev) return prev;
+      const next = [...prev];
+      const cur = { ...next[idx], ...patch };
+      if (patch.employee_id != null) {
+        const emp = lu?.employees.find((e) => e.id === patch.employee_id);
+        if (emp) cur.employee = emp.name;
+      }
+      const errors: string[] = [];
+      if (!cur.employee_id) errors.push(cur.employee ? `Unknown employee '${cur.employee}'` : "Employee is required");
+      if (!cur.date) errors.push("Date is required");
+      if (!cur.amount || Number(cur.amount) <= 0) errors.push("Amount must be positive");
+      if (!cur.category) errors.push("Type is required");
+      cur.errors = errors;
+      next[idx] = cur;
+      return next;
+    });
+  };
+
+  return (
+    <div className="mb-3 rounded-xl border border-dashed border-border bg-card/60 p-3 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div className="font-medium">Import Excel / CSV</div>
+          <p className="text-xs text-muted-foreground">Columns: employee, type, amount, date (or month)</p>
+        </div>
+        <label className="btn-secondary cursor-pointer">
+          {busy ? "Reading…" : "Choose file"}
+          <input
+            type="file"
+            accept=".csv,.xlsx,.xlsm"
+            className="hidden"
+            disabled={busy}
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = "";
+              if (file) void parseFile(file);
+            }}
+          />
+        </label>
+      </div>
+      {error ? <p className="mt-2 text-sm text-negative">{error}</p> : null}
+      {rows ? (
+        <div className="mt-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-muted-foreground">{rows.length} rows — review and create</p>
+            <div className="flex gap-2">
+              <button type="button" className="btn-ghost h-8 text-xs" onClick={() => setRows(null)}>Clear</button>
+              <button
+                type="button"
+                className="btn-primary h-8 text-xs"
+                disabled={hasErrors || bulk.isPending}
+                onClick={() => bulk.mutate()}
+              >
+                {bulk.isPending ? "Creating…" : `Create ${rows.length}`}
+              </button>
+            </div>
+          </div>
+          {hasErrors ? <p className="text-xs text-warning">Fix highlighted rows before creating.</p> : null}
+          {bulk.isError ? <p className="text-sm text-negative">{(bulk.error as Error).message}</p> : null}
+          <div className="overflow-x-auto rounded-lg border border-border">
+            <table className="min-w-full text-left text-xs">
+              <thead className="bg-muted/50 text-[11px] uppercase tracking-wide text-muted-foreground">
+                <tr>
+                  <th className="px-2 py-2">Employee</th>
+                  <th className="px-2 py-2">Type</th>
+                  <th className="px-2 py-2">Amount</th>
+                  <th className="px-2 py-2">Date</th>
+                  <th className="px-2 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, idx) => (
+                  <tr key={r.row} className={r.errors.length ? "bg-warning/5" : ""}>
+                    <td className="px-2 py-1.5">
+                      <select
+                        className={`${inputClass} h-8`}
+                        value={r.employee_id || ""}
+                        onChange={(e) => updateRow(idx, { employee_id: e.target.value })}
+                      >
+                        <option value="">{r.employee || "Select"}</option>
+                        {lu?.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+                      </select>
+                      {r.errors.length ? <p className="mt-0.5 text-[10px] text-warning">{r.errors.join(" · ")}</p> : null}
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <select className={`${inputClass} h-8`} value={r.category} onChange={(e) => updateRow(idx, { category: e.target.value })}>
+                        {REIMB_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                      </select>
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <input className={`${inputClass} h-8`} type="number" min="1" value={r.amount} onChange={(e) => updateRow(idx, { amount: e.target.value })} />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <input className={`${inputClass} h-8`} type="date" value={r.date} onChange={(e) => updateRow(idx, { date: e.target.value })} />
+                    </td>
+                    <td className="px-2 py-1.5">
+                      <button
+                        type="button"
+                        className="text-xs text-muted-foreground hover:text-foreground"
+                        onClick={() => setRows((prev) => {
+                          const next = prev?.filter((_, i) => i !== idx) || [];
+                          return next.length ? next : null;
+                        })}
+                      >
+                        Remove
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      ) : null}
+    </div>
   );
 }
 

@@ -9,6 +9,7 @@ export function KpiCard({
   suffix,
   sub,
   featured = false,
+  className = "",
 }: {
   label: string;
   kpi: Kpi | { value: number; previous?: number | null; change_pct?: number | null };
@@ -16,6 +17,7 @@ export function KpiCard({
   suffix?: string;
   sub?: string;
   featured?: boolean;
+  className?: string;
 }) {
   const display =
     format === "money" ? inr(kpi.value) : format === "pct" ? pct(kpi.value) : `${kpi.value}${suffix || ""}`;
@@ -28,7 +30,7 @@ export function KpiCard({
 
   if (featured) {
     return (
-      <div className="kpi-featured min-w-0 p-3.5" title={help || exactTitle}>
+      <div className={`kpi-featured min-w-0 p-3.5 ${className}`.trim()} title={help || exactTitle}>
         <p className="truncate text-[11px] font-medium uppercase tracking-[0.08em] text-primary-foreground/70">{label}</p>
         <p className="num mt-1.5 truncate text-xl font-bold tracking-tight md:text-2xl" title={exactTitle}>{display}</p>
         <div className="mt-1.5 flex min-w-0 items-center gap-1.5 text-[11px]">
@@ -45,7 +47,7 @@ export function KpiCard({
   }
 
   return (
-    <div className="surface-card min-w-0 p-3" title={help}>
+    <div className={`surface-card flex min-w-0 flex-col justify-center p-3 ${className}`.trim()} title={help}>
       <p className="truncate text-[11px] font-medium text-muted-foreground" title={help}>{label}</p>
       <p
         className={`num mt-1 truncate text-lg font-semibold tracking-tight md:text-xl ${negativeValue ? "text-negative" : "text-foreground"}`}

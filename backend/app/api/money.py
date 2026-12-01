@@ -8,9 +8,24 @@ from app.core.config import settings
 from app.db.session import get_db
 from app.deps import current_user, require
 from app.models import Camp, Clinician, Document, Employee, Expense, Invoice, InvoiceItem, Payment, Reimbursement, User, uid
-from app.schemas import ClinicianPayoutIn, ExpenseIn, InvoiceIn, InvoiceSendIn, PaymentIn, ReimbursementIn, RevenueIn
+from app.schemas import (
+    ClinicianPayoutIn,
+    ExpenseBulkIn,
+    ExpenseIn,
+    InvoiceIn,
+    InvoiceSendIn,
+    PaymentIn,
+    ReimbursementBulkIn,
+    ReimbursementIn,
+    RevenueIn,
+)
 from app.services.ledger import CATEGORY_ACCOUNT, REVENUE_ACCOUNT, audit, post_transaction, void_transaction
 from app.services.finance import Filters, net_revenue
+from app.services.import_parse import (
+    parse_expense_rows,
+    parse_reimbursement_rows,
+    read_tabular_rows,
+)
 
 router = APIRouter(tags=["money"])
 
@@ -577,3 +592,92 @@ async def import_expenses(file: UploadFile = File(...), db: Session = Depends(ge
         created += 1
     db.commit()
     return {"created": created, "errors": errors}
+
+
+@router.post("/import/expenses/parse")
+async def parse_expenses_import(file: UploadFile = File(...), user: User = Depends(require("create"))):
+    raw = await file.read()
+    try:
+        headers, mapped = read_tabular_rows(file.filename or "upload.csv", raw)
+        rows, errors = parse_expense_rows(headers, mapped)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"rows": rows, "errors": errors}
+
+
+@router.post("/import/expenses/bulk")
+def bulk_create_expenses(body: ExpenseBulkIn, db: Session = Depends(get_db), user: User = Depends(require("create"))):
+    if not body.items:
+        raise HTTPException(400, "No expenses to create.")
+    if len(body.items) > 500:
+        raise HTTPException(400, "Too many rows (max 500).")
+    n = db.scalar(select(func.count()).select_from(Expense).where(Expense.org_id == user.org_id)) or 0
+    created_ids: list[str] = []
+    for item in body.items:
+        n += 1
+        cat = (item.category or "miscellaneous").lower()
+        sub = (item.subcategory or "").lower() or None
+        code = CATEGORY_ACCOUNT.get(sub or cat, CATEGORY_ACCOUNT.get(cat, "6900"))
+        payload = item.model_dump()
+        payload["category"] = cat
+        payload["subcategory"] = sub
+        if payload.get("camp_id") and payload.get("cost_nature") == "indirect":
+            payload["cost_nature"] = "direct"
+        e = Expense(
+            org_id=user.org_id,
+            expense_number=f"EXP-{int(n):04d}",
+            account_code=code,
+            approval_status="submitted",
+            **payload,
+        )
+        db.add(e)
+        db.flush()
+        created_ids.append(e.id)
+        audit(db, user.org_id, user.id, "create_expense", "expense", e.id, after=str(e.amount))
+    db.commit()
+    return {"created": len(created_ids), "ids": created_ids}
+
+
+@router.post("/import/reimbursements/parse")
+async def parse_reimbursements_import(
+    file: UploadFile = File(...),
+    db: Session = Depends(get_db),
+    user: User = Depends(require("create")),
+):
+    raw = await file.read()
+    emps = db.scalars(select(Employee).where(Employee.org_id == user.org_id)).all()
+    by_name = {e.name.strip().lower(): e.id for e in emps if e.name}
+    try:
+        headers, mapped = read_tabular_rows(file.filename or "upload.csv", raw)
+        rows, errors = parse_reimbursement_rows(headers, mapped, by_name)
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from e
+    return {"rows": rows, "errors": errors, "employees": [{"id": e.id, "name": e.name} for e in emps]}
+
+
+@router.post("/import/reimbursements/bulk")
+def bulk_create_reimbursements(
+    body: ReimbursementBulkIn,
+    db: Session = Depends(get_db),
+    user: User = Depends(require("create")),
+):
+    if not body.items:
+        raise HTTPException(400, "No reimbursements to create.")
+    if len(body.items) > 500:
+        raise HTTPException(400, "Too many rows (max 500).")
+    created_ids: list[str] = []
+    for item in body.items:
+        data = item.model_dump()
+        data["kind"] = "monthly"
+        data["camp_id"] = None
+        if not data.get("period_year"):
+            data["period_year"] = item.claim_date.year
+            data["period_month"] = item.claim_date.month
+        if not data.get("description"):
+            data["description"] = f"Monthly reimbursement · {data['category']}"
+        r = Reimbursement(org_id=user.org_id, status="submitted", **data)
+        db.add(r)
+        db.flush()
+        created_ids.append(r.id)
+    db.commit()
+    return {"created": len(created_ids), "ids": created_ids}
