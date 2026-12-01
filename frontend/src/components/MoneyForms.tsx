@@ -100,7 +100,9 @@ export function ExpenseForm({ campId, onDone }: { campId?: string; onDone?: () =
           </select>
         </Field>
       ) : null}
-      <Field label="Description"><input className={inputClass} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" /></Field>
+      <div className={!campId ? "md:col-span-1 lg:col-span-2" : "md:col-span-2 lg:col-span-3"}>
+        <Field label="Description"><input className={inputClass} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" /></Field>
+      </div>
       {mut.isError ? <p className="text-sm text-negative md:col-span-3">{(mut.error as Error).message}</p> : null}
     </PanelForm>
   );
@@ -595,7 +597,7 @@ export function MonthlyClaimForm({ onDone }: { onDone?: () => void }) {
     },
   });
   return (
-    <PanelForm title="Monthly reimbursement" submit="Submit" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
+    <PanelForm title="Add reimbursement" submit="Submit" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:col-span-2 lg:col-span-3 lg:grid-cols-4">
         <Field label="Employee">
           <select className={inputClass} value={emp} onChange={(e) => setEmp(e.target.value)} required>
@@ -607,6 +609,7 @@ export function MonthlyClaimForm({ onDone }: { onDone?: () => void }) {
           <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="travel">Travel</option>
             <option value="wifi">Wifi</option>
+            <option value="company_expense">Company expense</option>
             <option value="other">Other</option>
           </select>
         </Field>
