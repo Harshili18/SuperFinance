@@ -1042,7 +1042,16 @@ def expense_breakdown(db: Session, f: Filters) -> dict:
     )
     rows = db.execute(stmt).all()
 
-    buckets = {"fixed": 0.0, "salary": 0.0, "subscription": 0.0, "reimbursement": 0.0, "camp": 0.0, "other": 0.0}
+    buckets = {
+        "fixed": 0.0,
+        "salary": 0.0,
+        "subscription": 0.0,
+        "reimbursement": 0.0,
+        "camp": 0.0,
+        "events": 0.0,
+        "miscellaneous": 0.0,
+        "other": 0.0,
+    }
     by_month: dict[str, float] = {}
     by_quarter: dict[str, float] = {}
     by_year: dict[str, float] = {}

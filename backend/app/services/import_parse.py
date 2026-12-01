@@ -28,6 +28,8 @@ EXPENSE_CAT_ALIASES: dict[str, str] = {
     "accounting": "accounting",
     "legal": "legal",
     "marketing": "marketing",
+    "events": "events",
+    "event": "events",
     "other": "miscellaneous",
     "misc": "miscellaneous",
     "miscellaneous": "miscellaneous",
@@ -43,6 +45,7 @@ KNOWN_EXPENSE_CATS = {
     "accounting",
     "legal",
     "marketing",
+    "events",
     "miscellaneous",
 }
 

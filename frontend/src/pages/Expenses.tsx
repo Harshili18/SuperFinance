@@ -81,6 +81,8 @@ const BUCKETS = [
   { id: "reimbursement", label: "Reimbursements" },
   { id: "subscription", label: "AI / software" },
   { id: "camp", label: "Camp" },
+  { id: "events", label: "Events" },
+  { id: "miscellaneous", label: "Miscellaneous" },
 ];
 
 const PERIODS = [
@@ -92,7 +94,14 @@ function bucketOf(e: Exp): string {
   const cat = (e.subcategory || e.category || "").toLowerCase();
   if (cat === "salaries") return "salary";
   if (["cursor", "claude", "figma", "software", "technology"].includes(cat)) return "subscription";
-  if (e.camp) return "camp";
+  if (["events", "event"].includes(cat)) return "events";
+  if (["miscellaneous", "misc"].includes(cat) && !e.camp) return "miscellaneous";
+  if (
+    e.camp ||
+    ["lab_partners", "doctors", "nutritionists", "metsights", "travel", "food", "stay", "logistics"].includes(cat)
+  ) {
+    return "camp";
+  }
   if (["rent", "insurance", "office", "communication", "accounting", "legal"].includes(cat)) return "fixed";
   return "other";
 }
@@ -292,13 +301,20 @@ export function Expenses() {
       </div>
 
       <div className="mt-3 grid items-stretch gap-3 lg:grid-cols-2">
-        <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3">
+        <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
           <KpiCard className="h-full" label="Total" kpi={{ value: br?.total || 0 }} />
           <KpiCard className="h-full" label="Fixed" kpi={{ value: br?.buckets.fixed || 0 }} sub="Rent, office, insurance" />
           <KpiCard className="h-full" label="Salary" kpi={{ value: br?.buckets.salary || 0 }} />
           <KpiCard className="h-full" label="Reimbursements" kpi={{ value: br?.buckets.reimbursement || 0 }} />
           <KpiCard className="h-full" label="AI / software" kpi={{ value: br?.buckets.subscription || 0 }} sub="Cursor, Claude, Figma" />
-          <KpiCard className="h-full" label="Camp costs" kpi={{ value: br?.buckets.camp || 0 }} />
+          <KpiCard
+            className="h-full"
+            label="Camp costs"
+            kpi={{ value: br?.buckets.camp || 0 }}
+            sub="Metsights, clinicians, lab partners"
+          />
+          <KpiCard className="h-full" label="Events" kpi={{ value: br?.buckets.events || 0 }} sub="HR meetup, tech exhibitions" />
+          <KpiCard className="h-full" label="Miscellaneous" kpi={{ value: br?.buckets.miscellaneous || 0 }} sub="Team lunch, sports day" />
         </div>
         <Panel
           className="flex h-full min-h-0 flex-col"
@@ -313,6 +329,11 @@ export function Expenses() {
 
       <section className="mt-4">
         <Chips value={bucket} onChange={setBucket} options={BUCKETS} />
+        {bucket === "camp" ? (
+          <p className="mt-2 text-xs text-muted-foreground">
+            Camp / package delivery costs: Metsights reports, clinician consults, and lab partner bills (prepaid or credit).
+          </p>
+        ) : null}
 
         {(bucket === "all" || bucket === "salary" || bucket === "reimbursement") ? (
           <div className="mt-3">

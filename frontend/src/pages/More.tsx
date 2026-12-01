@@ -840,8 +840,20 @@ export function Documents() {
   );
 }
 
+const SETTINGS_TABS = [
+  { id: "employees", label: "Employees" },
+  { id: "camps", label: "Camps" },
+  { id: "partners", label: "Partners" },
+  { id: "clinicians", label: "Clinicians" },
+] as const;
+
+type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
+
 export function SettingsPage() {
-  const [open, setOpen] = useState<"none" | "employee" | "camp">("none");
+  const [tab, setTab] = useState<SettingsTab>("employees");
+  const [open, setOpen] = useState<"none" | "add" | string>("none");
+  const [clinicianKind, setClinicianKind] = useState<"doctor" | "nutritionist">("doctor");
+
   const { data: employees } = useQuery({
     queryKey: ["employees"],
     queryFn: () =>
@@ -857,6 +869,7 @@ export function SettingsPage() {
           status: string;
         }[];
       }>("/employees"),
+    enabled: tab === "employees",
   });
   const { data: camps } = useQuery({
     queryKey: ["camps"],
@@ -873,23 +886,96 @@ export function SettingsPage() {
           channel: string;
         }[];
       }>("/camps"),
+    enabled: tab === "camps",
+  });
+  const { data: partners } = useQuery({
+    queryKey: ["partners"],
+    queryFn: () => api<{ items: Record<string, unknown>[] }>("/partners"),
+    enabled: tab === "partners",
+  });
+  const { data: clinicians } = useQuery({
+    queryKey: ["clinicians"],
+    queryFn: () => api<{ items: Record<string, unknown>[] }>("/clinicians"),
+    enabled: tab === "clinicians",
   });
 
-  return (
-    <div className="space-y-6">
-      <PageHeader title="Settings" subtitle="Manage employees and camp master data." />
+  const switchTab = (next: string) => {
+    setTab(next as SettingsTab);
+    setOpen("none");
+  };
 
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold tracking-tight">Employees</h2>
-            <p className="text-xs text-muted-foreground">Add staff to the database for payroll, reimbursements, and camp claims.</p>
-          </div>
-          <button type="button" className="btn-primary" onClick={() => setOpen("employee")}>
-            Add employee
-          </button>
+  const clinicianRows = (clinicians?.items || []).filter((r) => r.kind === clinicianKind);
+  const paying =
+    tab === "clinicians" && typeof open === "string" && open !== "none" && open !== "add"
+      ? clinicianRows.find((r) => r.id === open)
+      : null;
+
+  const tabMeta: Record<SettingsTab, { title: string; hint: string; actionLabel: string }> = {
+    employees: {
+      title: "Employees",
+      hint: "Staff on payroll — used for reimbursements and camp claims.",
+      actionLabel: "Add employee",
+    },
+    camps: {
+      title: "Camps",
+      hint: "Camp master data — name, date, location, and related details.",
+      actionLabel: "Add camp",
+    },
+    partners: {
+      title: "Diagnostic partners",
+      hint: "Labs and partners used for camp diagnostics and payouts.",
+      actionLabel: "Add partner",
+    },
+    clinicians: {
+      title: clinicianKind === "doctor" ? "Doctors" : "Nutritionists",
+      hint: "People paid for camps and consults — not on payroll.",
+      actionLabel: clinicianKind === "doctor" ? "Add doctor" : "Add nutritionist",
+    },
+  };
+  const meta = tabMeta[tab];
+
+  return (
+    <div className="space-y-3">
+      <PageHeader title="Settings" subtitle="Master data for employees, camps, and related records." />
+      <Chips value={tab} onChange={switchTab} options={[...SETTINGS_TABS]} />
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-semibold tracking-tight">{meta.title}</h2>
+          <p className="text-xs text-muted-foreground">{meta.hint}</p>
         </div>
-        {open === "employee" ? <EmployeeForm onDone={() => setOpen("none")} /> : null}
+        <button type="button" className="btn-primary" onClick={() => setOpen("add")}>
+          {meta.actionLabel}
+        </button>
+      </div>
+
+      {tab === "clinicians" ? (
+        <Chips
+          value={clinicianKind}
+          onChange={(v) => {
+            setClinicianKind(v as "doctor" | "nutritionist");
+            setOpen("none");
+          }}
+          options={[
+            { id: "doctor", label: "Doctors" },
+            { id: "nutritionist", label: "Nutritionists" },
+          ]}
+        />
+      ) : null}
+
+      {tab === "employees" && open === "add" ? <EmployeeForm onDone={() => setOpen("none")} /> : null}
+      {tab === "camps" && open === "add" ? <CampDataForm onDone={() => setOpen("none")} /> : null}
+      {tab === "partners" && open === "add" ? <PartnerForm onDone={() => setOpen("none")} /> : null}
+      {tab === "clinicians" && open === "add" ? <ClinicianForm kind={clinicianKind} onDone={() => setOpen("none")} /> : null}
+      {paying ? (
+        <ClinicianPayoutForm
+          clinicianId={String(paying.id)}
+          typicalFee={Number(paying.typical_fee || 0)}
+          onDone={() => setOpen("none")}
+        />
+      ) : null}
+
+      {tab === "employees" ? (
         <DataTable
           rows={(employees?.items || []).map((e) => ({ ...e }))}
           empty="No employees yet. Add your first employee."
@@ -902,19 +988,9 @@ export function SettingsPage() {
             { key: "status", label: "Status" },
           ]}
         />
-      </section>
+      ) : null}
 
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 className="text-sm font-semibold tracking-tight">Camps</h2>
-            <p className="text-xs text-muted-foreground">Create camp records with name, date, location, and related details.</p>
-          </div>
-          <button type="button" className="btn-primary" onClick={() => setOpen("camp")}>
-            Add camp
-          </button>
-        </div>
-        {open === "camp" ? <CampDataForm onDone={() => setOpen("none")} /> : null}
+      {tab === "camps" ? (
         <DataTable
           rows={(camps?.items || []).map((c) => ({ ...c, id: c.camp_id }))}
           empty="No camps yet. Add your first camp."
@@ -928,7 +1004,45 @@ export function SettingsPage() {
             { key: "status", label: "Status" },
           ]}
         />
-      </section>
+      ) : null}
+
+      {tab === "partners" ? (
+        <DataTable
+          rows={partners?.items || []}
+          empty="Add a diagnostic partner."
+          columns={[
+            { key: "name", label: "Partner" },
+            { key: "partner_type", label: "Type" },
+            { key: "revenue", label: "Revenue", align: "right", render: (r) => inr(Number(r.revenue)) },
+            { key: "payout", label: "Payout", align: "right", render: (r) => inr(Number(r.payout)) },
+            { key: "contribution", label: "Contribution", align: "right", render: (r) => inr(Number(r.contribution)) },
+            { key: "margin", label: "Margin", align: "right", render: (r) => pct(Number(r.margin)) },
+          ]}
+        />
+      ) : null}
+
+      {tab === "clinicians" ? (
+        <DataTable
+          rows={clinicianRows}
+          empty={clinicianKind === "doctor" ? "No doctors yet." : "No nutritionists yet."}
+          columns={[
+            { key: "name", label: "Name" },
+            { key: "specialty", label: "Specialty" },
+            { key: "typical_fee", label: "Typical fee", align: "right", render: (r) => inr(Number(r.typical_fee), false) },
+            { key: "paid", label: "Paid YTD", align: "right", render: (r) => inr(Number(r.paid), false) },
+            {
+              key: "id",
+              label: "",
+              align: "right",
+              render: (r) => (
+                <button type="button" className="text-xs font-semibold text-primary" onClick={() => setOpen(String(r.id))}>
+                  Pay
+                </button>
+              ),
+            },
+          ]}
+        />
+      ) : null}
     </div>
   );
 }

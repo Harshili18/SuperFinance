@@ -68,9 +68,9 @@ export function Packages() {
             <div className="font-medium">{sel.name}</div>
             <dl className="mt-3 grid grid-cols-2 gap-2">
               <dt className="text-sf-muted">Selling price</dt><dd className="num text-right">{inr(sel.selling_price, false)}</dd>
-              <dt className="text-sf-muted">Diagnostic partner</dt><dd className="num text-right">{inr(sel.diagnostic_cost, false)}</dd>
+              <dt className="text-sf-muted">Lab / diagnostic</dt><dd className="num text-right">{inr(sel.diagnostic_cost, false)}</dd>
               <dt className="text-sf-muted">Consultation</dt><dd className="num text-right">{inr(sel.consultation_cost, false)}</dd>
-              <dt className="text-sf-muted">Operations</dt><dd className="num text-right">{inr(sel.operations, false)}</dd>
+              <dt className="text-sf-muted">Metsights / bio-AI</dt><dd className="num text-right">{inr(sel.operations, false)}</dd>
               <dt className="text-sf-muted">Gateway</dt><dd className="num text-right">{inr(sel.payment_gateway, false)}</dd>
               <dt className="font-medium">Contribution</dt><dd className="num text-right font-medium">{inr(sel.contribution_profit, false)} ({pct(sel.contribution_margin)})</dd>
             </dl>

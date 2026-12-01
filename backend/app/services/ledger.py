@@ -244,14 +244,17 @@ CATEGORY_ACCOUNT = {
     "goodie_bags": "5050",
     "marketing_materials": "5040",
     "lab_partners": "5000",
+    "metsights": "5050",
     "cursor": "6030",
     "claude": "6030",
     "figma": "6030",
+    "events": "6130",
+    "miscellaneous": "6900",
 }
 
 CAMP_EXPENSE_CATS = (
     "travel", "food", "stay", "goodie_bags", "marketing_materials",
-    "logistics", "lab_partners", "doctors", "nutritionists", "miscellaneous",
+    "logistics", "lab_partners", "doctors", "nutritionists", "metsights", "miscellaneous",
     "venue", "diagnostic", "phlebotomist", "staffing", "medical", "lab",
 )
 FIXED_EXPENSE_CATS = ("rent", "insurance", "office", "communication", "accounting", "legal")
@@ -268,6 +271,11 @@ def expense_bucket(txn_type: str | None, category: str | None, subcategory: str 
         return "reimbursement"
     if sub in SUBSCRIPTION_TOOLS or cat in SUBSCRIPTION_TOOLS or cat in SUBSCRIPTION_CATS:
         return "subscription"
+    if cat in {"events", "event"}:
+        return "events"
+    # Company misc (team lunch, sports day) — camp misc still rolls into camp when camp_id is set
+    if cat in {"miscellaneous", "misc"} and not camp_id:
+        return "miscellaneous"
     if camp_id or cat in CAMP_EXPENSE_CATS:
         return "camp"
     if cat in FIXED_EXPENSE_CATS:

@@ -88,7 +88,9 @@ export function CampDetail() {
 
   const moneyIn = data.money_in || data.transactions.filter((t) => t.type === "revenue");
   const moneyOut = data.money_out || data.transactions.filter((t) => t.type !== "revenue");
-  const partnerRows = moneyOut.filter((t) => ["diagnostic", "lab", "lab_partners"].includes(String(t.category || "")));
+  const partnerRows = moneyOut.filter((t) =>
+    ["diagnostic", "lab", "lab_partners", "metsights", "doctors", "nutritionists"].includes(String(t.category || "")),
+  );
   const packageRows = moneyIn;
 
   return (

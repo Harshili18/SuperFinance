@@ -30,6 +30,7 @@ const CATS_CAMP = [
   ["lab_partners", "Lab partners"],
   ["doctors", "Doctor"],
   ["nutritionists", "Nutritionist"],
+  ["metsights", "Metsights (bio-AI reports)"],
   ["miscellaneous", "Misc"],
 ];
 const CATS_OPS = [
@@ -42,7 +43,8 @@ const CATS_OPS = [
   ["accounting", "Accounting"],
   ["legal", "Legal"],
   ["marketing", "Marketing"],
-  ["miscellaneous", "Other"],
+  ["events", "Events"],
+  ["miscellaneous", "Miscellaneous"],
 ];
 const TOOLS = [
   ["cursor", "Cursor"],
@@ -68,6 +70,8 @@ export function ExpenseForm({
   const [category, setCategory] = useState(seed?.category || (campId ? "travel" : "rent"));
   const [tool, setTool] = useState("cursor");
   const [emp, setEmp] = useState("");
+  const [partner, setPartner] = useState("");
+  const [billingMode, setBillingMode] = useState<"prepaid" | "credit">("credit");
   const [desc, setDesc] = useState(seed?.description || "");
   const [camp, setCamp] = useState(seed?.camp_id || campId || "");
 
@@ -80,9 +84,25 @@ export function ExpenseForm({
     if (seed.camp_id != null) setCamp(seed.camp_id || "");
   }, [seed]);
 
+  const isLab = category === "lab_partners";
+  const isDelivery =
+    category === "lab_partners" ||
+    category === "doctors" ||
+    category === "nutritionists" ||
+    category === "metsights";
+
   const mut = useMutation({
-    mutationFn: () =>
-      api("/expenses", {
+    mutationFn: () => {
+      let description = desc.trim();
+      if (isLab) {
+        const prefix = billingMode === "prepaid" ? "Prepaid" : "Credit";
+        description = description ? `${prefix} · ${description}` : prefix;
+      } else if (!description && category === "software") {
+        description = `${tool} subscription`;
+      } else if (!description && category === "metsights") {
+        description = "Metsights bio-AI reports";
+      }
+      return api("/expenses", {
         method: "POST",
         body: JSON.stringify({
           expense_date: date,
@@ -90,20 +110,28 @@ export function ExpenseForm({
           category,
           subcategory: category === "software" ? tool : null,
           cost_nature: camp || campId ? "direct" : seed?.cost_nature || "indirect",
-          description: desc || (category === "software" ? `${tool} subscription` : null),
-          camp_id: camp || null,
+          description: description || null,
+          camp_id: camp || campId || null,
           employee_id: category === "salaries" ? emp || null : null,
+          diagnostic_partner_id: isLab ? partner || null : null,
         }),
-      }),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries();
       setAmount("");
       setDesc("");
+      setPartner("");
       onDone?.();
     },
   });
   return (
     <PanelForm title={campId ? "Add camp expense" : "Add expense"} submit="Submit for approval" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
+      {campId ? (
+        <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">
+          Delivery costs (lab partners, doctors, nutritionists, Metsights) post as camp direct cost / COGS.
+        </p>
+      ) : null}
       <Field label="Date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
       <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
       <Field label="Category">
@@ -127,6 +155,22 @@ export function ExpenseForm({
           </select>
         </Field>
       ) : null}
+      {isLab ? (
+        <Field label="Lab partner">
+          <select className={inputClass} value={partner} onChange={(e) => setPartner(e.target.value)} required>
+            <option value="">Select partner</option>
+            {lu?.partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </select>
+        </Field>
+      ) : null}
+      {isLab ? (
+        <Field label="Billing">
+          <select className={inputClass} value={billingMode} onChange={(e) => setBillingMode(e.target.value as "prepaid" | "credit")}>
+            <option value="credit">Credit — bill after tests</option>
+            <option value="prepaid">Prepaid — advance against tests</option>
+          </select>
+        </Field>
+      ) : null}
       {!campId ? (
         <Field label="Camp (optional)">
           <select className={inputClass} value={camp} onChange={(e) => setCamp(e.target.value)}>
@@ -136,8 +180,32 @@ export function ExpenseForm({
         </Field>
       ) : null}
       <div className={!campId ? "md:col-span-1 lg:col-span-2" : "md:col-span-2 lg:col-span-3"}>
-        <Field label="Description"><input className={inputClass} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" /></Field>
+        <Field label="Description">
+          <input
+            className={inputClass}
+            value={desc}
+            onChange={(e) => setDesc(e.target.value)}
+            placeholder={
+              isLab
+                ? billingMode === "prepaid"
+                  ? "e.g. 50 tests @ ₹X"
+                  : "e.g. 42 tests @ ₹X"
+                : category === "metsights"
+                  ? "e.g. 80 reports × ₹150"
+                  : "Optional"
+            }
+          />
+        </Field>
       </div>
+      {isDelivery ? (
+        <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">
+          {category === "lab_partners"
+            ? "Prepaid: record when you pay in advance. Credit: record when the lab invoices you for tests done."
+            : category === "metsights"
+              ? "Metsights bio-AI reports (~₹150 each). Prefer linking to the camp where reports were generated."
+              : "For clinician consult fees, Settings → Clinicians → Pay also records doctors/nutritionists against a camp."}
+        </p>
+      ) : null}
       {mut.isError ? <p className="text-sm text-negative md:col-span-3">{(mut.error as Error).message}</p> : null}
     </PanelForm>
   );
@@ -779,6 +847,9 @@ export function ClinicianPayoutForm({ clinicianId, typicalFee, onDone }: { clini
   });
   return (
     <PanelForm title="Record payout" submit="Pay now" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
+      <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">
+        Consultation fees for camps or package sales. Link a camp to post as direct delivery cost (COGS).
+      </p>
       <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
       <Field label="Date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
       <Field label="Camp (if for a camp)">
@@ -799,6 +870,9 @@ export function PackageForm({ onDone }: { onDone?: () => void }) {
   const [name, setName] = useState("");
   const [price, setPrice] = useState("");
   const [diag, setDiag] = useState("");
+  const [consult, setConsult] = useState("");
+  const [metsights, setMetsights] = useState("150");
+  const [gateway, setGateway] = useState("");
   const [partner, setPartner] = useState("");
   const mut = useMutation({
     mutationFn: () =>
@@ -810,9 +884,9 @@ export function PackageForm({ onDone }: { onDone?: () => void }) {
           selling_price: Number(price),
           costs: [
             { cost_type: "diagnostic", amount: Number(diag || 0), diagnostic_partner_id: partner || null },
-            { cost_type: "consultation", amount: 0 },
-            { cost_type: "operations", amount: 0 },
-            { cost_type: "gateway", amount: 0 },
+            { cost_type: "consultation", amount: Number(consult || 0) },
+            { cost_type: "operations", amount: Number(metsights || 0) },
+            { cost_type: "gateway", amount: Number(gateway || 0) },
           ],
         }),
       }),
@@ -826,13 +900,27 @@ export function PackageForm({ onDone }: { onDone?: () => void }) {
       <Field label="Code"><input className={inputClass} value={code} onChange={(e) => setCode(e.target.value)} required /></Field>
       <Field label="Name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></Field>
       <Field label="Selling price (₹)"><input className={inputClass} type="number" min="1" value={price} onChange={(e) => setPrice(e.target.value)} required /></Field>
-      <Field label="Diagnostic cost (₹)"><input className={inputClass} type="number" min="0" value={diag} onChange={(e) => setDiag(e.target.value)} /></Field>
+      <Field label="Lab / diagnostic cost (₹)">
+        <input className={inputClass} type="number" min="0" value={diag} onChange={(e) => setDiag(e.target.value)} placeholder="Per package lab cost" />
+      </Field>
       <Field label="Diagnostic partner">
         <select className={inputClass} value={partner} onChange={(e) => setPartner(e.target.value)}>
           <option value="">—</option>
           {lu?.partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
         </select>
       </Field>
+      <Field label="Consultation cost (₹)">
+        <input className={inputClass} type="number" min="0" value={consult} onChange={(e) => setConsult(e.target.value)} placeholder="Doctor / nutritionist fee" />
+      </Field>
+      <Field label="Metsights / bio-AI report (₹)">
+        <input className={inputClass} type="number" min="0" value={metsights} onChange={(e) => setMetsights(e.target.value)} placeholder="~150 per report" />
+      </Field>
+      <Field label="Gateway fee (₹)">
+        <input className={inputClass} type="number" min="0" value={gateway} onChange={(e) => setGateway(e.target.value)} placeholder="Optional payment gateway" />
+      </Field>
+      <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">
+        Unit costs feed B2C / package contribution. Record actual camp or partner bills separately as camp delivery expenses.
+      </p>
     </PanelForm>
   );
 }
@@ -849,7 +937,7 @@ export function PartnerForm({ onDone }: { onDone?: () => void }) {
     },
   });
   return (
-    <PanelForm title="New diagnostic partner" submit="Create" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }}>
+    <PanelForm title="New diagnostic partner" submit="Create" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
       <Field label="Name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></Field>
       <Field label="GSTIN"><input className={inputClass} value={gstin} onChange={(e) => setGstin(e.target.value)} /></Field>
     </PanelForm>
