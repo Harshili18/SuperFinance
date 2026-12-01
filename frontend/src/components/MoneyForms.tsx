@@ -574,7 +574,7 @@ export function MonthlyClaimForm({ onDone }: { onDone?: () => void }) {
   const [emp, setEmp] = useState("");
   const [amount, setAmount] = useState("");
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [category, setCategory] = useState("phone");
+  const [category, setCategory] = useState("travel");
   const mut = useMutation({
     mutationFn: () =>
       api("/reimbursements", {
@@ -596,22 +596,23 @@ export function MonthlyClaimForm({ onDone }: { onDone?: () => void }) {
   });
   return (
     <PanelForm title="Monthly reimbursement" submit="Submit" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
-      <Field label="Employee">
-        <select className={inputClass} value={emp} onChange={(e) => setEmp(e.target.value)} required>
-          <option value="">Select</option>
-          {lu?.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-        </select>
-      </Field>
-      <Field label="Type">
-        <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)}>
-          <option value="phone">Phone</option>
-          <option value="internet">Internet</option>
-          <option value="travel">Local travel</option>
-          <option value="other">Other</option>
-        </select>
-      </Field>
-      <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
-      <Field label="Month"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:col-span-2 lg:col-span-3 lg:grid-cols-4">
+        <Field label="Employee">
+          <select className={inputClass} value={emp} onChange={(e) => setEmp(e.target.value)} required>
+            <option value="">Select</option>
+            {lu?.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
+          </select>
+        </Field>
+        <Field label="Type">
+          <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)}>
+            <option value="travel">Travel</option>
+            <option value="wifi">Wifi</option>
+            <option value="other">Other</option>
+          </select>
+        </Field>
+        <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
+        <Field label="Month"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+      </div>
       {mut.isError ? <p className="text-sm text-sf-accent md:col-span-3">{(mut.error as Error).message}</p> : null}
     </PanelForm>
   );

@@ -153,8 +153,18 @@ export function Expenses() {
         subtitle="Fixed costs, salary, reimbursements and AI subscriptions — add anything else by hand."
         actions={
           <>
-            <button className="btn-secondary" onClick={() => setOpen("monthly")}>Reimbursement</button>
-            <button className="btn-primary" onClick={() => setOpen("bill")}>Add expense</button>
+            <button
+              className={open === "monthly" ? "btn-primary" : "btn-secondary"}
+              onClick={() => setOpen("monthly")}
+            >
+              Reimbursement
+            </button>
+            <button
+              className={open === "bill" ? "btn-primary" : "btn-secondary"}
+              onClick={() => setOpen("bill")}
+            >
+              Add expense
+            </button>
           </>
         }
       />
