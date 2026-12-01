@@ -190,7 +190,23 @@ export function Expenses() {
   const shownBills = bucket === "all" ? bills : bills.filter((e) => bucketOf(e) === bucket);
   const shownClaims = bucket === "reimbursement" || bucket === "all" ? claims : [];
   const series = grain === "camp" ? br?.by_camp : br?.by_month;
-  const chart = (series || []).map((r) => ({ label: "label" in r ? r.label || r.key : r.key, amount: r.amount }));
+  const chart = (series || []).map((r) => {
+    const raw = "label" in r ? r.label || r.key : r.key;
+    if (grain === "month") {
+      const m = /^(\d{4})-(\d{2})$/.exec(raw);
+      if (m) {
+        const label = new Date(2000, Number(m[2]) - 1, 1).toLocaleString("en-IN", { month: "short" });
+        return { label, amount: r.amount };
+      }
+    }
+    if (grain === "camp") {
+      // Seed names look like "Mumbai — Vedika Retail"; drop the city prefix.
+      const parts = raw.split(/\s+[—–-]\s+/);
+      const label = parts.length >= 2 ? parts.slice(1).join(" — ").trim() : raw;
+      return { label, amount: r.amount };
+    }
+    return { label: raw, amount: r.amount };
+  });
 
   const rows = useMemo(() => {
     const a = shownBills.map((e) => ({
@@ -322,7 +338,7 @@ export function Expenses() {
           actions={<Chips value={grain} onChange={setGrain} options={PERIODS} />}
         >
           <div className="min-h-0 flex-1">
-            <MoneyBars data={chart} height="fill" />
+            <MoneyBars data={chart} height="fill" slanted={grain === "camp"} showAllTicks />
           </div>
         </Panel>
       </div>

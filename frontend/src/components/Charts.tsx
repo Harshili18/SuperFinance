@@ -57,20 +57,45 @@ export function MoneyBars({
   y = "amount",
   height = "md",
   className = "",
+  slanted = false,
+  showAllTicks = false,
+  maxLabelLen = 14,
 }: {
   data: object[];
   x?: string;
   y?: string;
   height?: "sm" | "md" | "fill";
   className?: string;
+  /** Angle x-axis labels so every bar can keep a visible name. */
+  slanted?: boolean;
+  /** Force a tick under every bar (no skipping). */
+  showAllTicks?: boolean;
+  /** Truncate long labels when slanted (full value still in tooltip). */
+  maxLabelLen?: number;
 }) {
   const sizeClass = height === "fill" ? "h-full min-h-44" : height === "sm" ? "h-44" : "h-52";
+  const labelTicks = slanted || showAllTicks;
+  const tickFormatter = (value: string) => {
+    const text = String(value ?? "");
+    if (!slanted || text.length <= maxLabelLen) return text;
+    return `${text.slice(0, Math.max(1, maxLabelLen - 1))}…`;
+  };
   return (
     <div className={`w-full min-w-0 ${sizeClass} ${className}`.trim()}>
       <ResponsiveContainer>
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: slanted ? 8 : 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
-          <XAxis dataKey={x} tick={{ fontSize: 11, fill: TICK }} axisLine={false} tickLine={false} />
+          <XAxis
+            dataKey={x}
+            interval={labelTicks ? 0 : "preserveStartEnd"}
+            angle={slanted ? -40 : 0}
+            textAnchor={slanted ? "end" : "middle"}
+            height={slanted ? 72 : 30}
+            tick={{ fontSize: slanted ? 10 : 11, fill: TICK }}
+            tickFormatter={tickFormatter}
+            axisLine={false}
+            tickLine={false}
+          />
           <YAxis tick={{ fontSize: 11, fill: TICK }} tickFormatter={(v) => inr(v)} axisLine={false} tickLine={false} width={56} />
           <Tooltip contentStyle={tipStyle} formatter={(v: number) => inr(v, false)} />
           <Bar dataKey={y} fill={PRIMARY} radius={[8, 8, 4, 4]} maxBarSize={36} />
