@@ -3,6 +3,7 @@ import {
   BarChart,
   CartesianGrid,
   Cell,
+  LabelList,
   Legend,
   Line,
   LineChart,
@@ -53,8 +54,45 @@ export function MoneyLine({ data, x = "month", y = "amount", y2, height = "md" }
 
 function truncateLabel(value: unknown, maxLen: number): string {
   const text = String(value ?? "");
+  if (maxLen < 1) return "";
   if (text.length <= maxLen) return text;
   return `${text.slice(0, Math.max(1, maxLen - 1))}…`;
+}
+
+/** White rotated label clipped to bar height; hover tooltip keeps the full name. */
+function InsideBarLabel(props: {
+  x?: number;
+  y?: number;
+  width?: number;
+  height?: number;
+  value?: string | number;
+}) {
+  const { x, y, width, height, value } = props;
+  if (x == null || y == null || width == null || height == null) return null;
+  if (height < 36 || width < 14) return null;
+
+  const available = Math.max(0, height - 12);
+  const maxChars = Math.floor(available / 6.4);
+  const text = truncateLabel(value, maxChars);
+  if (!text) return null;
+
+  const cx = x + width / 2;
+  const cy = y + height / 2;
+  return (
+    <text
+      x={cx}
+      y={cy}
+      fill="#ffffff"
+      fontSize={10}
+      fontWeight={600}
+      textAnchor="middle"
+      dominantBaseline="middle"
+      transform={`rotate(-90, ${cx}, ${cy})`}
+      style={{ pointerEvents: "none" }}
+    >
+      {text}
+    </text>
+  );
 }
 
 export function MoneyBars({
@@ -63,66 +101,40 @@ export function MoneyBars({
   y = "amount",
   height = "md",
   className = "",
-  layout = "vertical",
   showAllTicks = false,
-  maxLabelLen = 16,
+  labelsInside = false,
 }: {
   data: object[];
   x?: string;
   y?: string;
   height?: "sm" | "md" | "fill";
   className?: string;
-  /** Horizontal works better for long camp names. */
-  layout?: "vertical" | "horizontal";
-  /** Force a tick under every bar (vertical layout). */
+  /** Force a tick under every bar. */
   showAllTicks?: boolean;
-  /** Truncate long category labels; full value stays in tooltip. */
-  maxLabelLen?: number;
+  /** Draw category names in white inside each bar (rotated); hide under-bar ticks. */
+  labelsInside?: boolean;
 }) {
   const sizeClass = height === "fill" ? "h-full min-h-44" : height === "sm" ? "h-44" : "h-52";
-  const horizontal = layout === "horizontal";
 
   return (
     <div className={`w-full min-w-0 ${sizeClass} ${className}`.trim()}>
       <ResponsiveContainer>
-        {horizontal ? (
-          <BarChart data={data} layout="vertical" margin={{ top: 4, right: 12, left: 4, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke={GRID} horizontal={false} />
-            <XAxis
-              type="number"
-              tick={{ fontSize: 11, fill: TICK }}
-              tickFormatter={(v) => inr(v)}
-              axisLine={false}
-              tickLine={false}
-            />
-            <YAxis
-              type="category"
-              dataKey={x}
-              width={112}
-              interval={0}
-              tick={{ fontSize: 11, fill: TICK }}
-              tickFormatter={(v) => truncateLabel(v, maxLabelLen)}
-              axisLine={false}
-              tickLine={false}
-            />
-            <Tooltip contentStyle={tipStyle} formatter={(v: number) => inr(v, false)} />
-            <Bar dataKey={y} fill={PRIMARY} radius={[4, 8, 8, 4]} maxBarSize={26} />
-          </BarChart>
-        ) : (
-          <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-            <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
-            <XAxis
-              dataKey={x}
-              interval={showAllTicks ? 0 : "preserveStartEnd"}
-              tick={{ fontSize: 11, fill: TICK }}
-              axisLine={false}
-              tickLine={false}
-            />
-            <YAxis tick={{ fontSize: 11, fill: TICK }} tickFormatter={(v) => inr(v)} axisLine={false} tickLine={false} width={56} />
-            <Tooltip contentStyle={tipStyle} formatter={(v: number) => inr(v, false)} />
-            <Bar dataKey={y} fill={PRIMARY} radius={[8, 8, 4, 4]} maxBarSize={36} />
-          </BarChart>
-        )}
+        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: labelsInside ? 4 : 0 }}>
+          <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
+          <XAxis
+            dataKey={x}
+            interval={showAllTicks && !labelsInside ? 0 : "preserveStartEnd"}
+            tick={labelsInside ? false : { fontSize: 11, fill: TICK }}
+            height={labelsInside ? 8 : 30}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis tick={{ fontSize: 11, fill: TICK }} tickFormatter={(v) => inr(v)} axisLine={false} tickLine={false} width={56} />
+          <Tooltip contentStyle={tipStyle} formatter={(v: number) => inr(v, false)} />
+          <Bar dataKey={y} fill={PRIMARY} radius={[8, 8, 4, 4]} maxBarSize={labelsInside ? 44 : 36}>
+            {labelsInside ? <LabelList dataKey={x} content={InsideBarLabel} /> : null}
+          </Bar>
+        </BarChart>
       </ResponsiveContainer>
     </div>
   );

@@ -418,8 +418,8 @@ export function Expenses() {
             <MoneyBars
               data={chart}
               height="fill"
-              layout={grain === "camp" ? "horizontal" : "vertical"}
               showAllTicks={grain === "month"}
+              labelsInside={grain === "camp"}
             />
           </div>
         </Panel>
