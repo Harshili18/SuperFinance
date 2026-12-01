@@ -61,19 +61,22 @@ function truncateLabel(value: unknown, maxLen: number): string {
 
 /** White rotated label clipped to bar height; hover tooltip keeps the full name. */
 function InsideBarLabel(props: {
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
+  x?: string | number;
+  y?: string | number;
+  width?: string | number;
+  height?: string | number;
   value?: string | number;
 }) {
-  const { x, y, width, height, value } = props;
-  if (x == null || y == null || width == null || height == null) return null;
+  const x = Number(props.x);
+  const y = Number(props.y);
+  const width = Number(props.width);
+  const height = Number(props.height);
+  if (![x, y, width, height].every(Number.isFinite)) return null;
   if (height < 36 || width < 14) return null;
 
   const available = Math.max(0, height - 12);
   const maxChars = Math.floor(available / 6.4);
-  const text = truncateLabel(value, maxChars);
+  const text = truncateLabel(props.value, maxChars);
   if (!text) return null;
 
   const cx = x + width / 2;
