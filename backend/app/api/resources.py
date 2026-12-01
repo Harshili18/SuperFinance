@@ -77,7 +77,7 @@ def list_camps(db: Session = Depends(get_db), user: User = Depends(current_user)
         stmt = stmt.where(or_(func.lower(Camp.name).like(f"%{q.lower()}%"), func.lower(Camp.camp_number).like(f"%{q.lower()}%")))
     rows = db.scalars(stmt.order_by(Camp.camp_date.desc())).unique().all()
     pnls = {r["camp_id"]: r for r in camps_with_pnl(db, list(rows))}
-    return {"items": [{**pnls[c.id], "camp_number": c.camp_number, "client": c.client.name if c.client else None, "city": c.city.name if c.city else None} for c in rows]}
+    return {"items": [{**pnls[c.id], "camp_number": c.camp_number, "location": c.location, "client": c.client.name if c.client else None, "city": c.city.name if c.city else None} for c in rows]}
 
 
 @router.post("/camps")

@@ -16,7 +16,7 @@ import { KpiCard } from "../components/KpiCard";
 import { MoneyLine, MoneyPie, Panel } from "../components/Charts";
 import type { Kpi } from "../lib/api";
 import { Chips, Pill, downloadExport } from "../components/FormKit";
-import { ClinicianForm, ClinicianPayoutForm, ExpenseForm, InvoiceForm, MonthlyClaimForm, PartnerForm, PaymentForm, RevenueForm, SendInvoiceModal, UploadBox } from "../components/MoneyForms";
+import { CampDataForm, ClinicianForm, ClinicianPayoutForm, EmployeeForm, ExpenseForm, InvoiceForm, MonthlyClaimForm, PartnerForm, PaymentForm, RevenueForm, SendInvoiceModal, UploadBox } from "../components/MoneyForms";
 import { Profitability } from "./Profitability";
 
 type MoneyRow = {
@@ -841,87 +841,94 @@ export function Documents() {
 }
 
 export function SettingsPage() {
-  const { data } = useQuery({
-    queryKey: ["periods"],
-    queryFn: () => api<{ items: { year: number; month: number; status: string }[] }>("/periods"),
+  const [open, setOpen] = useState<"none" | "employee" | "camp">("none");
+  const { data: employees } = useQuery({
+    queryKey: ["employees"],
+    queryFn: () =>
+      api<{
+        items: {
+          id: string;
+          code: string;
+          name: string;
+          department: string | null;
+          designation: string | null;
+          monthly_salary: number;
+          ctc: number;
+          status: string;
+        }[];
+      }>("/employees"),
   });
-  const qc = useQueryClient();
-  const [obDate, setObDate] = useState(new Date().toISOString().slice(0, 10));
-  const [obAccount, setObAccount] = useState("1010");
-  const [obAmount, setObAmount] = useState("");
-  const [obNote, setObNote] = useState("");
-  const lock = useMutation({
-    mutationFn: (p: { year: number; month: number; status: string }) =>
-      api(`/periods/${p.year}/${p.month}/${p.status === "locked" ? "unlock" : "lock"}`, { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["periods"] }),
+  const { data: camps } = useQuery({
+    queryKey: ["camps"],
+    queryFn: () =>
+      api<{
+        items: {
+          camp_id: string;
+          name: string;
+          date: string;
+          location: string | null;
+          city: string | null;
+          client: string | null;
+          status: string;
+          channel: string;
+        }[];
+      }>("/camps"),
   });
-  const opening = useMutation({
-    mutationFn: () =>
-      api("/opening-balances", {
-        method: "POST",
-        body: JSON.stringify({
-          entry_date: obDate,
-          account_code: obAccount,
-          amount: Number(obAmount),
-          note: obNote || null,
-        }),
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries();
-      setObAmount("");
-      setObNote("");
-    },
-  });
+
   return (
-    <div className="space-y-3">
-      <PageHeader title="Settings" subtitle="Organization, periods, and security." />
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,360px)_1fr]">
-        <div className="space-y-3">
-          <div className="surface-card p-3.5 md:p-4 text-sm">
-            <p className="font-medium">SUPERSSHYFT · INR · Development OTP 424242</p>
-            <p className="mt-2 text-muted-foreground">Production: set ENVIRONMENT=production, a strong SECRET_KEY, PostgreSQL DATABASE_URL, COOKIE_SECURE=true, and a real SMS provider. Period locking and RBAC are enforced on the API.</p>
+    <div className="space-y-6">
+      <PageHeader title="Settings" subtitle="Manage employees and camp master data." />
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold tracking-tight">Employees</h2>
+            <p className="text-xs text-muted-foreground">Add staff to the database for payroll, reimbursements, and camp claims.</p>
           </div>
-          <div className="surface-card p-3.5 md:p-4 text-sm">
-            <h2 className="mb-2 text-sm font-semibold tracking-tight">Opening cash / bank balance</h2>
-            <p className="mb-3 text-xs text-muted-foreground">Posts to cash or bank with an audit trail. Use when starting books mid-year.</p>
-            <div className="space-y-2">
-              <input className="h-9 w-full rounded-xl border border-input bg-card px-3 text-sm" type="date" value={obDate} onChange={(e) => setObDate(e.target.value)} />
-              <select className="h-9 w-full rounded-xl border border-input bg-card px-3 text-sm" value={obAccount} onChange={(e) => setObAccount(e.target.value)}>
-                <option value="1010">Bank (1010)</option>
-                <option value="1000">Cash (1000)</option>
-              </select>
-              <input className="h-9 w-full rounded-xl border border-input bg-card px-3 text-sm" type="number" placeholder="Amount" value={obAmount} onChange={(e) => setObAmount(e.target.value)} />
-              <input className="h-9 w-full rounded-xl border border-input bg-card px-3 text-sm" placeholder="Supporting note" value={obNote} onChange={(e) => setObNote(e.target.value)} />
-              <button type="button" className="btn-secondary h-9 w-full text-xs" disabled={opening.isPending || !obAmount} onClick={() => opening.mutate()}>
-                {opening.isPending ? "Posting…" : "Post opening balance"}
-              </button>
-              {opening.isError ? <p className="text-xs text-negative">{(opening.error as Error).message}</p> : null}
-              {opening.isSuccess ? <p className="text-xs text-positive">Opening balance posted.</p> : null}
-            </div>
+          <button type="button" className="btn-primary" onClick={() => setOpen("employee")}>
+            Add employee
+          </button>
+        </div>
+        {open === "employee" ? <EmployeeForm onDone={() => setOpen("none")} /> : null}
+        <DataTable
+          rows={(employees?.items || []).map((e) => ({ ...e }))}
+          empty="No employees yet. Add your first employee."
+          columns={[
+            { key: "code", label: "Code" },
+            { key: "name", label: "Name" },
+            { key: "department", label: "Department", render: (r) => String(r.department || "—") },
+            { key: "designation", label: "Designation", render: (r) => String(r.designation || "—") },
+            { key: "monthly_salary", label: "Salary", align: "right", render: (r) => inr(Number(r.monthly_salary)) },
+            { key: "status", label: "Status" },
+          ]}
+        />
+      </section>
+
+      <section className="space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold tracking-tight">Camps</h2>
+            <p className="text-xs text-muted-foreground">Create camp records with name, date, location, and related details.</p>
           </div>
+          <button type="button" className="btn-primary" onClick={() => setOpen("camp")}>
+            Add camp
+          </button>
         </div>
-        <div className="min-w-0">
-          <h2 className="mb-2 text-sm font-medium">Accounting periods</h2>
-          <DataTable
-            rows={(data?.items || []).slice(0, 18).map((p) => ({ ...p, id: `${p.year}-${p.month}` }))}
-            empty="No periods yet."
-            columns={[
-              { key: "year", label: "Year" },
-              { key: "month", label: "Month" },
-              { key: "status", label: "Status" },
-              {
-                key: "id",
-                label: "",
-                render: (r) => (
-                  <button className="text-primary font-semibold hover:underline" onClick={() => lock.mutate({ year: Number(r.year), month: Number(r.month), status: String(r.status) })}>
-                    {r.status === "locked" ? "Reopen" : "Lock"}
-                  </button>
-                ),
-              },
-            ]}
-          />
-        </div>
-      </div>
+        {open === "camp" ? <CampDataForm onDone={() => setOpen("none")} /> : null}
+        <DataTable
+          rows={(camps?.items || []).map((c) => ({ ...c, id: c.camp_id }))}
+          empty="No camps yet. Add your first camp."
+          columns={[
+            { key: "name", label: "Camp" },
+            { key: "date", label: "Date" },
+            { key: "location", label: "Location", render: (r) => String(r.location || "—") },
+            { key: "city", label: "City", render: (r) => String(r.city || "—") },
+            { key: "client", label: "Client", render: (r) => String(r.client || "—") },
+            { key: "channel", label: "Channel" },
+            { key: "status", label: "Status" },
+          ]}
+        />
+      </section>
     </div>
   );
 }

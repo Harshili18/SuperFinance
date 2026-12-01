@@ -15,6 +15,7 @@ import {
   MonthlyClaimForm,
   ReimbExcelImport,
   type ReimbSeed,
+  SubscriptionForm,
 } from "../components/MoneyForms";
 
 type Exp = {
@@ -99,7 +100,7 @@ function bucketOf(e: Exp): string {
 export function Expenses() {
   const qc = useQueryClient();
   const { filters } = useFilters();
-  const [open, setOpen] = useState<"none" | "bill" | "monthly">("none");
+  const [open, setOpen] = useState<"none" | "bill" | "monthly" | "subscription">("none");
   const [expenseSeed, setExpenseSeed] = useState<ExpenseSeed | null>(null);
   const [reimbSeed, setReimbSeed] = useState<ReimbSeed | null>(null);
   const [bucket, setBucket] = useState("all");
@@ -409,33 +410,47 @@ export function Expenses() {
                 <h2 className="text-sm font-semibold tracking-tight">AI & software subscriptions</h2>
                 <p className="mt-0.5 text-xs text-muted-foreground">Cursor, Claude, Figma — add any other tool as an expense</p>
               </div>
-              <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                <span className="font-medium">Month</span>
-                <select
-                  className="h-8 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15"
-                  value={activeSubMonth}
-                  onChange={(e) => setSubMonth(e.target.value)}
-                  disabled={!subMonths.length}
+              <div className="flex shrink-0 flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  className={open === "subscription" ? "btn-primary h-8 text-xs" : "btn-secondary h-8 text-xs"}
+                  onClick={() => setOpen(open === "subscription" ? "none" : "subscription")}
                 >
-                  {!subMonths.length ? <option value="">No months</option> : null}
-                  {subMonths.map((ym) => {
-                    const [y, m] = ym.split("-").map(Number);
-                    const label = new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
-                    return (
-                      <option key={ym} value={ym}>
-                        {label}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
+                  Add subscription
+                </button>
+                <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                  <span className="font-medium">Month</span>
+                  <select
+                    className="h-8 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15"
+                    value={activeSubMonth}
+                    onChange={(e) => setSubMonth(e.target.value)}
+                    disabled={!subMonths.length}
+                  >
+                    {!subMonths.length ? <option value="">No months</option> : null}
+                    {subMonths.map((ym) => {
+                      const [y, m] = ym.split("-").map(Number);
+                      const label = new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
+                      return (
+                        <option key={ym} value={ym}>
+                          {label}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              </div>
             </div>
+            {open === "subscription" ? (
+              <div className="mb-3">
+                <SubscriptionForm onDone={() => setOpen("none")} />
+              </div>
+            ) : null}
             <DataTable
               rows={filteredSubscriptions as unknown as Record<string, unknown>[]}
               empty={
                 subscriptions.length
                   ? "No subscriptions in this month."
-                  : "No subscriptions yet. Add Cursor, Claude or Figma from Add expense."
+                  : "No subscriptions yet. Use Add subscription to add Cursor, Claude or Figma."
               }
               columns={[
                 { key: "date", label: "Date" },

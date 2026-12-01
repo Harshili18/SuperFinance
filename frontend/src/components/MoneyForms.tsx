@@ -605,6 +605,76 @@ export function CampTravellerForm({ campId, onDone }: { campId: string; onDone?:
   );
 }
 
+export function SubscriptionForm({ onDone }: { onDone?: () => void }) {
+  const qc = useQueryClient();
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [amount, setAmount] = useState("");
+  const [tool, setTool] = useState("cursor");
+  const [desc, setDesc] = useState("");
+
+  const toolLabel = TOOLS.find(([v]) => v === tool)?.[1] || tool;
+  const mut = useMutation({
+    mutationFn: () =>
+      api("/expenses", {
+        method: "POST",
+        body: JSON.stringify({
+          expense_date: date,
+          amount: Number(amount),
+          category: "software",
+          subcategory: tool,
+          cost_nature: "indirect",
+          description: desc || `${toolLabel} subscription`,
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries();
+      setAmount("");
+      setDesc("");
+      onDone?.();
+    },
+  });
+
+  return (
+    <PanelForm
+      title="Add subscription"
+      submit="Submit for approval"
+      busy={mut.isPending}
+      onSubmit={(e) => {
+        e.preventDefault();
+        mut.mutate();
+      }}
+      onCancel={onDone}
+    >
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:col-span-2 lg:col-span-3 lg:grid-cols-4">
+        <Field label="Tool">
+          <select className={inputClass} value={tool} onChange={(e) => setTool(e.target.value)}>
+            {TOOLS.map(([v, l]) => (
+              <option key={v} value={v}>
+                {l}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Amount (₹)">
+          <input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required />
+        </Field>
+        <Field label="Date">
+          <input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+        </Field>
+        <Field label="Description">
+          <input
+            className={inputClass}
+            value={desc}
+            onChange={(e) => setDesc(e.target.value)}
+            placeholder={tool === "other" ? "Tool name" : "Optional"}
+          />
+        </Field>
+      </div>
+      {mut.isError ? <p className="text-sm text-negative md:col-span-3">{(mut.error as Error).message}</p> : null}
+    </PanelForm>
+  );
+}
+
 export function MonthlyClaimForm({ onDone, seed }: { onDone?: () => void; seed?: ReimbSeed | null }) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
@@ -782,6 +852,130 @@ export function PartnerForm({ onDone }: { onDone?: () => void }) {
     <PanelForm title="New diagnostic partner" submit="Create" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }}>
       <Field label="Name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></Field>
       <Field label="GSTIN"><input className={inputClass} value={gstin} onChange={(e) => setGstin(e.target.value)} /></Field>
+    </PanelForm>
+  );
+}
+
+export function EmployeeForm({ onDone }: { onDone?: () => void }) {
+  const qc = useQueryClient();
+  const { data: lu } = useLookups();
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  const [department, setDepartment] = useState("");
+  const [designation, setDesignation] = useState("");
+  const [joiningDate, setJoiningDate] = useState("");
+  const [salary, setSalary] = useState("");
+  const [ctc, setCtc] = useState("");
+  const [city, setCity] = useState("");
+  const mut = useMutation({
+    mutationFn: () =>
+      api("/employees", {
+        method: "POST",
+        body: JSON.stringify({
+          employee_code: code,
+          name,
+          department: department || null,
+          designation: designation || null,
+          joining_date: joiningDate || null,
+          monthly_salary: Number(salary || 0),
+          ctc: Number(ctc || 0),
+          city_id: city || null,
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["employees"] });
+      qc.invalidateQueries({ queryKey: ["lookups"] });
+      onDone?.();
+    },
+  });
+  return (
+    <PanelForm title="Add employee" submit="Save employee" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
+      <Field label="Employee code"><input className={inputClass} value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. EMP-012" required /></Field>
+      <Field label="Full name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></Field>
+      <Field label="Department"><input className={inputClass} value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="Ops, Sales…" /></Field>
+      <Field label="Designation"><input className={inputClass} value={designation} onChange={(e) => setDesignation(e.target.value)} placeholder="Coordinator…" /></Field>
+      <Field label="Joining date"><input className={inputClass} type="date" value={joiningDate} onChange={(e) => setJoiningDate(e.target.value)} /></Field>
+      <Field label="City">
+        <select className={inputClass} value={city} onChange={(e) => setCity(e.target.value)}>
+          <option value="">Select city</option>
+          {lu?.cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Monthly salary (₹)"><input className={inputClass} type="number" min="0" value={salary} onChange={(e) => setSalary(e.target.value)} /></Field>
+      <Field label="CTC (₹)"><input className={inputClass} type="number" min="0" value={ctc} onChange={(e) => setCtc(e.target.value)} /></Field>
+      {mut.isError ? <p className="md:col-span-2 lg:col-span-3 text-xs text-negative">{(mut.error as Error).message}</p> : null}
+    </PanelForm>
+  );
+}
+
+export function CampDataForm({ onDone }: { onDone?: () => void }) {
+  const qc = useQueryClient();
+  const { data: lu } = useLookups();
+  const [name, setName] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [location, setLocation] = useState("");
+  const [city, setCity] = useState("");
+  const [client, setClient] = useState("");
+  const [startTime, setStartTime] = useState("");
+  const [endTime, setEndTime] = useState("");
+  const [channel, setChannel] = useState("b2b");
+  const [attendees, setAttendees] = useState("");
+  const [budget, setBudget] = useState("");
+  const [notes, setNotes] = useState("");
+  const mut = useMutation({
+    mutationFn: () =>
+      api("/camps", {
+        method: "POST",
+        body: JSON.stringify({
+          name,
+          camp_date: date,
+          location: location || null,
+          city_id: city || null,
+          client_id: client || null,
+          start_time: startTime || null,
+          end_time: endTime || null,
+          channel,
+          expected_attendees: Number(attendees || 0),
+          budget: Number(budget || 0),
+          notes: notes || null,
+          status: "planned",
+        }),
+      }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["camps"] });
+      qc.invalidateQueries({ queryKey: ["lookups"] });
+      onDone?.();
+    },
+  });
+  return (
+    <PanelForm title="Add camp" submit="Save camp" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
+      <Field label="Camp name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></Field>
+      <Field label="Camp date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
+      <Field label="Location"><input className={inputClass} value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Venue / address" /></Field>
+      <Field label="City">
+        <select className={inputClass} value={city} onChange={(e) => setCity(e.target.value)}>
+          <option value="">Select city</option>
+          {lu?.cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Client">
+        <select className={inputClass} value={client} onChange={(e) => setClient(e.target.value)}>
+          <option value="">Select client</option>
+          {lu?.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Channel">
+        <select className={inputClass} value={channel} onChange={(e) => setChannel(e.target.value)}>
+          <option value="b2b">B2B</option>
+          <option value="b2c">B2C</option>
+        </select>
+      </Field>
+      <Field label="Start time"><input className={inputClass} type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} /></Field>
+      <Field label="End time"><input className={inputClass} type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} /></Field>
+      <Field label="Expected attendees"><input className={inputClass} type="number" min="0" value={attendees} onChange={(e) => setAttendees(e.target.value)} /></Field>
+      <Field label="Budget (₹)"><input className={inputClass} type="number" min="0" value={budget} onChange={(e) => setBudget(e.target.value)} /></Field>
+      <Field label="Notes"><input className={inputClass} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes" /></Field>
+      {mut.isError ? <p className="md:col-span-2 lg:col-span-3 text-xs text-negative">{(mut.error as Error).message}</p> : null}
     </PanelForm>
   );
 }
