@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
-import { Fragment, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { toQuery, useFilters } from "../lib/filters";
 import { inr } from "../lib/format";
@@ -167,6 +167,7 @@ function bucketOf(e: Exp): string {
 export function Expenses() {
   const qc = useQueryClient();
   const { filters } = useFilters();
+  const [searchParams] = useSearchParams();
   const [open, setOpen] = useState<"none" | "bill" | "monthly" | "subscription">("none");
   const [expenseSeed, setExpenseSeed] = useState<ExpenseSeed | null>(null);
   const [reimbSeed, setReimbSeed] = useState<ReimbSeed | null>(null);
@@ -183,6 +184,12 @@ export function Expenses() {
       breakdownRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   };
+
+  useEffect(() => {
+    const raw = (searchParams.get("bucket") || "").toLowerCase();
+    if (!raw) return;
+    if (BUCKETS.some((b) => b.id === raw)) selectBucket(raw);
+  }, [searchParams]);
   const { data: exp } = useQuery({ queryKey: ["expenses"], queryFn: () => api<{ items: Exp[] }>("/expenses") });
   const { data: reimb } = useQuery({ queryKey: ["reimb"], queryFn: () => api<{ items: Reimb[] }>("/reimbursements") });
   const { data: emps } = useQuery({ queryKey: ["employees"], queryFn: () => api<{ items: Emp[] }>("/employees") });

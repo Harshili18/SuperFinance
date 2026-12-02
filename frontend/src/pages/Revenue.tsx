@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
 import { toQuery, useFilters } from "../lib/filters";
@@ -103,6 +103,7 @@ function bucketAmount(buckets: Record<string, number> | undefined, ...keys: stri
 
 export function Revenue() {
   const { filters } = useFilters();
+  const [searchParams] = useSearchParams();
   const [open, setOpen] = useState(false);
   const [bucket, setBucket] = useState("all");
   const [grain, setGrain] = useState("month");
@@ -114,6 +115,15 @@ export function Revenue() {
       breakdownRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   };
+
+  useEffect(() => {
+    const raw = (searchParams.get("bucket") || "").toLowerCase();
+    if (!raw) return;
+    const id = normalizeChannel(raw === "app" ? "b2c" : raw === "camp" ? "b2b" : raw);
+    if (CHANNELS.some((c) => c.id === id) || id === "all") {
+      selectBucket(id);
+    }
+  }, [searchParams]);
 
   const { data: rev } = useQuery({
     queryKey: ["revenue"],
