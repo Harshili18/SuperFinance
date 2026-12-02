@@ -1,6 +1,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api, apiUrl } from "../lib/api";
+import { openInvoiceMailDraft } from "../lib/invoiceMail";
 import { inrExact } from "../lib/format";
 import {
   CreatableSelect,
@@ -389,6 +390,7 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
         submit="Save draft"
         busy={mut.isPending}
         onSubmit={(e) => { e.preventDefault(); mut.mutate(); }}
+        fieldsClassName="grid gap-3"
         extraActions={
           <button
             type="button"
@@ -400,33 +402,37 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
           </button>
         }
       >
-        <Field label="Client">
-          <CreatableSelect
-            value={client}
-            onChange={setClient}
-            options={toOptions(lu?.clients)}
-            emptyOption="Select client"
-            allowCreate={false}
-            placeholder="Type client…"
-            required
-          />
-        </Field>
-        <Field label="Camp">
-          <CreatableSelect
-            value={camp}
-            onChange={setCamp}
-            options={toOptions(lu?.camps)}
-            emptyOption="—"
-            allowCreate={false}
-            placeholder="Type camp…"
-          />
-        </Field>
-        <Field label="Invoice date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-        <Field label="Due date"><input className={inputClass} type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
-        <Field label="Line description"><input className={inputClass} value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
-        <Field label="Qty"><input className={inputClass} type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} /></Field>
-        <Field label="Rate (₹)"><input className={inputClass} type="number" min="1" value={rate} onChange={(e) => setRate(e.target.value)} required /></Field>
-        {mut.isError ? <p className="text-sm text-sf-accent md:col-span-3">{(mut.error as Error).message}</p> : null}
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
+          <Field label="Client">
+            <CreatableSelect
+              value={client}
+              onChange={setClient}
+              options={toOptions(lu?.clients)}
+              emptyOption="Select client"
+              allowCreate={false}
+              placeholder="Type client…"
+              required
+            />
+          </Field>
+          <Field label="Camp">
+            <CreatableSelect
+              value={camp}
+              onChange={setCamp}
+              options={toOptions(lu?.camps)}
+              emptyOption="—"
+              allowCreate={false}
+              placeholder="Type camp…"
+            />
+          </Field>
+          <Field label="Rate (₹)"><input className={inputClass} type="number" min="1" value={rate} onChange={(e) => setRate(e.target.value)} required /></Field>
+          <Field label="Qty"><input className={inputClass} type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} /></Field>
+        </div>
+        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
+          <Field label="Invoice date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+          <Field label="Due date"><input className={inputClass} type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
+          <Field label="Line description"><input className={inputClass} value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
+        </div>
+        {mut.isError ? <p className="text-sm text-sf-accent">{(mut.error as Error).message}</p> : null}
       </PanelForm>
       {previewOpen ? (
         <InvoicePreviewModal
@@ -568,23 +574,30 @@ export function SendInvoiceModal({
 }) {
   const [channel, setChannel] = useState<(typeof SEND_CHANNELS)[number]["id"]>("email");
   const [name, setName] = useState(invoice.client || "");
-  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [message, setMessage] = useState(`Please find invoice ${invoice.number || ""} attached.`);
-  const needsEmail = channel === "email";
   const needsPhone = channel === "whatsapp" || channel === "sms";
   const mut = useMutation({
-    mutationFn: () =>
-      api(`/invoices/${invoice.id}/send`, {
+    mutationFn: async () => {
+      if (channel === "email") {
+        await openInvoiceMailDraft({
+          id: invoice.id,
+          number: invoice.number,
+          client: name || invoice.client,
+          markSent: true,
+        });
+        return;
+      }
+      await api(`/invoices/${invoice.id}/send`, {
         method: "POST",
         body: JSON.stringify({
           channel,
           recipient_name: name || null,
-          recipient_email: email || null,
           recipient_phone: phone || null,
           message: message || null,
         }),
-      }),
+      });
+    },
     onSuccess: () => {
       if (channel === "print") {
         window.open(apiUrl(`/invoices/${invoice.id}/pdf`), "_blank", "noopener,noreferrer");
@@ -594,13 +607,12 @@ export function SendInvoiceModal({
     },
   });
   const canSubmit = useMemo(() => {
-    if (needsEmail && !email.trim()) return false;
     if (needsPhone && !phone.trim()) return false;
     return true;
-  }, [needsEmail, needsPhone, email, phone]);
+  }, [needsPhone, phone]);
   const submitLabel =
     channel === "print" ? "Mark sent & print PDF" :
-    channel === "email" ? "Send via email" :
+    channel === "email" ? "Open mail draft" :
     channel === "whatsapp" ? "Send via WhatsApp" :
     "Send via SMS";
 
@@ -610,7 +622,7 @@ export function SendInvoiceModal({
         <div className="mb-4">
           <div className="text-sm font-semibold">Send invoice {invoice.number || ""}</div>
           <div className="text-xs text-muted-foreground">
-            Choose a channel and recipient. Sending posts revenue and marks the invoice as sent.
+            Choose a channel. Sending posts revenue and marks the invoice as sent.
             {invoice.total != null ? ` · ${inrExact(Number(invoice.total))}` : ""}
           </div>
         </div>
@@ -634,10 +646,10 @@ export function SendInvoiceModal({
           <Field label="Recipient name">
             <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="Contact person" />
           </Field>
-          {needsEmail ? (
-            <Field label="Email">
-              <input className={inputClass} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="finance@client.com" />
-            </Field>
+          {channel === "email" ? (
+            <p className="text-xs text-muted-foreground">
+              Opens a mail draft with subject autofilled and the invoice PDF attached. Enter the recipient and message in your mail app.
+            </p>
           ) : null}
           {needsPhone ? (
             <Field label="Phone">
@@ -646,11 +658,11 @@ export function SendInvoiceModal({
           ) : null}
           {channel === "print" ? (
             <p className="text-xs text-muted-foreground">Print opens the invoice PDF in a new tab after marking it sent.</p>
-          ) : (
+          ) : channel !== "email" ? (
             <Field label="Message (optional)">
               <textarea className={inputClass + " min-h-[72px]"} value={message} onChange={(e) => setMessage(e.target.value)} />
             </Field>
-          )}
+          ) : null}
           {mut.isError ? <p className="text-sm text-sf-accent">{(mut.error as Error).message}</p> : null}
         </div>
         <div className="mt-5 flex flex-wrap gap-2">

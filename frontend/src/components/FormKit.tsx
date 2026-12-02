@@ -286,6 +286,7 @@ export function PanelForm({
   busy,
   submit = "Save",
   extraActions,
+  fieldsClassName = "grid gap-3 md:grid-cols-2 lg:grid-cols-3",
 }: {
   title: string;
   onSubmit: (e: FormEvent) => void;
@@ -294,11 +295,12 @@ export function PanelForm({
   busy?: boolean;
   submit?: string;
   extraActions?: ReactNode;
+  fieldsClassName?: string;
 }) {
   return (
     <form onSubmit={onSubmit} className="surface-card mb-3 p-3.5 md:p-4">
       <div className="mb-4 text-sm font-semibold tracking-tight">{title}</div>
-      <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">{children}</div>
+      <div className={fieldsClassName}>{children}</div>
       <div className="mt-5 flex flex-wrap gap-2">
         <button disabled={busy} className="btn-primary">
           {busy ? "Saving…" : submit}

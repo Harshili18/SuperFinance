@@ -5,18 +5,21 @@ import {
   ArrowUpRight,
   BarChart3,
   Download,
+  FileDown,
+  Mail,
   Wallet,
 } from "lucide-react";
 import { api, apiUrl } from "../lib/api";
 import { toQuery, useFilters } from "../lib/filters";
 import { inr, pct } from "../lib/format";
+import { openInvoiceMailDraft } from "../lib/invoiceMail";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/AppShell";
 import { KpiCard } from "../components/KpiCard";
 import { MoneyLine, MoneyPie, Panel } from "../components/Charts";
 import type { Kpi } from "../lib/api";
 import { Chips, Pill, downloadExport } from "../components/FormKit";
-import { CampDataForm, ClinicianForm, ClinicianPayoutForm, EmployeeForm, ExpenseForm, InvoiceForm, MonthlyClaimForm, PartnerForm, PaymentForm, SendInvoiceModal, UploadBox } from "../components/MoneyForms";
+import { CampDataForm, ClinicianForm, ClinicianPayoutForm, EmployeeForm, ExpenseForm, InvoiceForm, MonthlyClaimForm, PartnerForm, PaymentForm, UploadBox } from "../components/MoneyForms";
 import { Profitability } from "./Profitability";
 
 type MoneyRow = {
@@ -181,8 +184,28 @@ function CsvImport() {
 export function Invoices() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [sendTarget, setSendTarget] = useState<{ id: string; number?: string; client?: string; total?: number } | null>(null);
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
   const { data } = useQuery({ queryKey: ["invoices"], queryFn: () => api<{ items: Record<string, unknown>[] }>("/invoices") });
+
+  async function handleSend(r: Record<string, unknown>) {
+    setSendError(null);
+    setSendingId(String(r.id));
+    try {
+      await openInvoiceMailDraft({
+        id: String(r.id),
+        number: String(r.number || ""),
+        client: String(r.client || ""),
+        markSent: true,
+      });
+      await qc.invalidateQueries({ queryKey: ["invoices"] });
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : "Could not open mail draft.");
+    } finally {
+      setSendingId(null);
+    }
+  }
+
   return (
     <div className="space-y-3">
       <PageHeader
@@ -196,13 +219,7 @@ export function Invoices() {
         }
       />
       {open ? <InvoiceForm onDone={() => setOpen(false)} /> : null}
-      {sendTarget ? (
-        <SendInvoiceModal
-          invoice={sendTarget}
-          onClose={() => setSendTarget(null)}
-          onSent={() => qc.invalidateQueries({ queryKey: ["invoices"] })}
-        />
-      ) : null}
+      {sendError ? <p className="text-sm text-sf-accent">{sendError}</p> : null}
       <DataTable
         rows={data?.items || []}
         empty="No invoices yet."
@@ -215,26 +232,33 @@ export function Invoices() {
           { key: "outstanding", label: "Due", align: "right", render: (r) => inr(Number(r.outstanding), false) },
           { key: "status", label: "Status" },
           {
-            key: "id",
-            label: "",
+            key: "actions",
+            label: "Actions",
+            width: "88px",
             render: (r) => (
-              <span className="flex gap-2">
+              <span className="flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
                 {r.status === "draft" ? (
                   <button
-                    className="text-primary font-semibold hover:underline"
-                    onClick={() =>
-                      setSendTarget({
-                        id: String(r.id),
-                        number: String(r.number || ""),
-                        client: String(r.client || ""),
-                        total: Number(r.total),
-                      })
-                    }
+                    type="button"
+                    className="inline-flex size-8 items-center justify-center rounded-md text-primary hover:bg-muted disabled:opacity-50"
+                    title="Send — open mail draft with PDF"
+                    aria-label="Send invoice"
+                    disabled={sendingId === String(r.id)}
+                    onClick={() => handleSend(r)}
                   >
-                    Send
+                    <Mail className="size-4" />
                   </button>
                 ) : null}
-                <a className="text-primary font-semibold hover:underline" href={apiUrl(`/invoices/${r.id}/pdf`)} target="_blank" rel="noreferrer">PDF</a>
+                <a
+                  className="inline-flex size-8 items-center justify-center rounded-md text-primary hover:bg-muted"
+                  href={apiUrl(`/invoices/${r.id}/pdf`)}
+                  target="_blank"
+                  rel="noreferrer"
+                  title="Download PDF"
+                  aria-label="Download PDF"
+                >
+                  <FileDown className="size-4" />
+                </a>
               </span>
             ),
           },

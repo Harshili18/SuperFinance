@@ -176,8 +176,20 @@ def export_module(
         total = sum(float(e.amount) for e in items)
         rows.append(["TOTAL", "", "", total, "", "", "", ""])
     elif module == "invoices":
-        headers = ["number", "date", "due", "total", "paid", "status", "client_id"]
-        q = select(Invoice).where(Invoice.org_id == org)
+        headers = [
+            "Invoice Number",
+            "Client",
+            "Camp",
+            "Invoice Date",
+            "Due Date",
+            "Subtotal (INR)",
+            "Tax (INR)",
+            "Total (INR)",
+            "Paid (INR)",
+            "Outstanding (INR)",
+            "Status",
+        ]
+        q = select(Invoice).where(Invoice.org_id == org).options(joinedload(Invoice.client))
         if f.date_from:
             q = q.where(Invoice.invoice_date >= f.date_from)
         if f.date_to:
@@ -186,9 +198,43 @@ def export_module(
             q = q.where(Invoice.client_id == f.client_id)
         if f.camp_id:
             q = q.where(Invoice.camp_id == f.camp_id)
-        items = db.scalars(q.order_by(Invoice.invoice_date.desc())).all()
-        rows = [[i.number, i.invoice_date.isoformat(), i.due_date.isoformat(), float(i.total), float(i.amount_paid), i.status, i.client_id] for i in items]
-        rows.append(["TOTAL", "", "", sum(float(i.total) for i in items), sum(float(i.amount_paid) for i in items), "", ""])
+        items = db.scalars(q.order_by(Invoice.invoice_date.desc())).unique().all()
+        camp_ids = {i.camp_id for i in items if i.camp_id}
+        camp_names: dict[str, str] = {}
+        if camp_ids:
+            camp_names = {
+                c.id: c.name
+                for c in db.scalars(select(Camp).where(Camp.id.in_(camp_ids))).all()
+            }
+        rows = []
+        for i in items:
+            outstanding = float(i.total - i.amount_paid)
+            rows.append([
+                i.number,
+                i.client.name if i.client else "",
+                camp_names.get(i.camp_id or "", "") if i.camp_id else "",
+                i.invoice_date.strftime("%d-%b-%Y"),
+                i.due_date.strftime("%d-%b-%Y"),
+                round(float(i.subtotal), 2),
+                round(float(i.tax_amount), 2),
+                round(float(i.total), 2),
+                round(float(i.amount_paid), 2),
+                round(outstanding, 2),
+                (i.status or "").replace("_", " ").title(),
+            ])
+        rows.append([
+            "TOTAL",
+            "",
+            "",
+            "",
+            "",
+            round(sum(float(i.subtotal) for i in items), 2),
+            round(sum(float(i.tax_amount) for i in items), 2),
+            round(sum(float(i.total) for i in items), 2),
+            round(sum(float(i.amount_paid) for i in items), 2),
+            round(sum(float(i.total - i.amount_paid) for i in items), 2),
+            "",
+        ])
     elif module == "camps":
         camps = db.scalars(select(Camp).where(Camp.org_id == org)).all()
         headers = ["camp", "date", "channel", "revenue", "cost", "profit", "margin", "roi", "status", "flags"]
@@ -237,7 +283,7 @@ def export_module(
     # Prepend meta as comment-style first rows for CSV readability
     if fmt == "xlsx":
         return _xlsx_response(f"{module}.xlsx", headers, meta + [headers] + rows if False else rows)
-    # CSV with meta header block
+    # CSV with meta header block (UTF-8 BOM so Excel opens columns correctly)
     buf = io.StringIO()
     w = csv.writer(buf)
     for m in meta:
@@ -247,8 +293,8 @@ def export_module(
     for row in rows:
         w.writerow(row)
     return Response(
-        content=buf.getvalue(),
-        media_type="text/csv",
+        content="\ufeff" + buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
         headers={"Content-Disposition": f'attachment; filename="{module}.csv"'},
     )
 
