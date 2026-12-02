@@ -271,7 +271,7 @@ export function Revenue() {
               data={chart}
               height="fill"
               showAllTicks
-              labelsInside={false}
+              labelsInside={grain === "channel"}
             />
           </div>
         </Panel>
