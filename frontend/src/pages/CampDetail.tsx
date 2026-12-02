@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { useParams } from "react-router-dom";
 import { api } from "../lib/api";
-import { inr, pct } from "../lib/format";
+import { inr } from "../lib/format";
 import { PageHeader } from "../components/AppShell";
 import { DataTable } from "../components/DataTable";
 import { KpiCard } from "../components/KpiCard";
@@ -100,9 +100,24 @@ export function CampDetail() {
         subtitle={`${data.camp_number} · ${data.city || "—"} · ${data.client || "B2C"} · ${data.date}`}
         actions={
           <>
-            <button className="btn-secondary h-8 text-xs" onClick={() => setForm("revenue")}>Revenue</button>
-            <button className="btn-secondary h-8 text-xs" onClick={() => setForm("expense")}>Expense</button>
-            <button className="btn-primary h-8 text-xs" onClick={() => setForm("traveller")}>Camp claim</button>
+            <button
+              className={`h-8 text-xs ${form === "revenue" ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setForm((f) => (f === "revenue" ? "none" : "revenue"))}
+            >
+              Revenue
+            </button>
+            <button
+              className={`h-8 text-xs ${form === "expense" ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setForm((f) => (f === "expense" ? "none" : "expense"))}
+            >
+              Expense
+            </button>
+            <button
+              className={`h-8 text-xs ${form === "traveller" ? "btn-primary" : "btn-secondary"}`}
+              onClick={() => setForm((f) => (f === "traveller" ? "none" : "traveller"))}
+            >
+              Camp claim
+            </button>
           </>
         }
       />
@@ -142,21 +157,6 @@ export function CampDetail() {
           { id: "staff", label: "Staff & reimbursements" },
         ]}
       />
-
-      {tab === "overview" ? (
-        <Section title="Analysis" hint={`Contribution ${inr(data.contribution ?? data.revenue - data.direct_cost)} · Profit ${pct(data.margin)} · ROI ${pct(data.roi)}`}>
-          <ul className="space-y-1 text-sm">
-            {(data.analysis || [
-              `Camp contribution = revenue − direct costs.`,
-              `Camp net profit = revenue − direct − allocated operating costs.`,
-              `ROI = net profit / camp investment × 100.`,
-            ]).map((line) => (
-              <li key={line} className="border-b border-border/70 pb-1 last:border-0">{line}</li>
-            ))}
-          </ul>
-          {data.net_profit < 0 ? <p className="mt-2 text-sm font-semibold text-negative">This camp is loss-making.</p> : null}
-        </Section>
-      ) : null}
 
       {tab === "overview" ? (
         <div className="grid gap-3 lg:grid-cols-2">

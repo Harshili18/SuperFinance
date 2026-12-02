@@ -225,11 +225,10 @@ export function CreatableSelect({
             if (rootRef.current?.contains(document.activeElement)) return;
             const q = query.trim();
             if (!q) {
-              if (emptyOption != null) pick("");
-              else {
-                setOpen(false);
-                setQuery("");
-              }
+              // After pick(), query is cleared while value stays set — do not wipe the selection.
+              // Clearing still works by choosing the emptyOption row in the list.
+              setOpen(false);
+              setQuery("");
               return;
             }
             const match =
