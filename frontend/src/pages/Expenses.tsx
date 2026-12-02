@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../lib/api";
 import { toQuery, useFilters } from "../lib/filters";
@@ -175,6 +175,14 @@ export function Expenses() {
   const [subMonth, setSubMonth] = useState<string | null>(null);
   const [payMonth, setPayMonth] = useState<string | null>(null);
   const [expandedCamp, setExpandedCamp] = useState<string | null>(null);
+  const breakdownRef = useRef<HTMLElement | null>(null);
+
+  const selectBucket = (id: string) => {
+    setBucket(id);
+    requestAnimationFrame(() => {
+      breakdownRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
   const { data: exp } = useQuery({ queryKey: ["expenses"], queryFn: () => api<{ items: Exp[] }>("/expenses") });
   const { data: reimb } = useQuery({ queryKey: ["reimb"], queryFn: () => api<{ items: Reimb[] }>("/reimbursements") });
   const { data: emps } = useQuery({ queryKey: ["employees"], queryFn: () => api<{ items: Emp[] }>("/employees") });
@@ -234,6 +242,10 @@ export function Expenses() {
     () => (br?.reimbursements_by_employee || []).filter((r) => !activePayMonth || r.month === activePayMonth),
     [br?.reimbursements_by_employee, activePayMonth],
   );
+  const bucketExpenseRows = useMemo(() => {
+    const rows = bucket === "all" ? bills : bills.filter((e) => bucketOf(e) === bucket);
+    return [...rows].sort((a, b) => (a.date < b.date ? 1 : -1));
+  }, [bills, bucket]);
   const campCostRows = useMemo((): CampCostRow[] => {
     type Acc = {
       id: string;
@@ -395,19 +407,21 @@ export function Expenses() {
       ) : null}
       <div className="mt-3 grid items-stretch gap-3 lg:grid-cols-2">
         <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
-          <KpiCard className="h-full" label="Total" kpi={{ value: br?.total || 0 }} />
-          <KpiCard className="h-full" label="Fixed" kpi={{ value: br?.buckets.fixed || 0 }} sub="Rent, office, insurance" />
-          <KpiCard className="h-full" label="Salary" kpi={{ value: br?.buckets.salary || 0 }} />
-          <KpiCard className="h-full" label="Reimbursements" kpi={{ value: br?.buckets.reimbursement || 0 }} />
-          <KpiCard className="h-full" label="AI / software" kpi={{ value: br?.buckets.subscription || 0 }} sub="Cursor, Claude, Figma" />
+          <KpiCard className="h-full" label="Total" kpi={{ value: br?.total || 0 }} active={bucket === "all"} onClick={() => selectBucket("all")} />
+          <KpiCard className="h-full" label="Fixed" kpi={{ value: br?.buckets.fixed || 0 }} sub="Rent, office, insurance" active={bucket === "fixed"} onClick={() => selectBucket("fixed")} />
+          <KpiCard className="h-full" label="Salary" kpi={{ value: br?.buckets.salary || 0 }} active={bucket === "salary"} onClick={() => selectBucket("salary")} />
+          <KpiCard className="h-full" label="Reimbursements" kpi={{ value: br?.buckets.reimbursement || 0 }} active={bucket === "reimbursement"} onClick={() => selectBucket("reimbursement")} />
+          <KpiCard className="h-full" label="AI / software" kpi={{ value: br?.buckets.subscription || 0 }} sub="Cursor, Claude, Figma" active={bucket === "subscription"} onClick={() => selectBucket("subscription")} />
           <KpiCard
             className="h-full"
             label="Camp costs"
             kpi={{ value: br?.buckets.camp || 0 }}
             sub="Metsights, clinicians, lab partners"
+            active={bucket === "camp"}
+            onClick={() => selectBucket("camp")}
           />
-          <KpiCard className="h-full" label="Events" kpi={{ value: br?.buckets.events || 0 }} sub="HR meetup, tech exhibitions" />
-          <KpiCard className="h-full" label="Miscellaneous" kpi={{ value: br?.buckets.miscellaneous || 0 }} sub="Team lunch, sports day" />
+          <KpiCard className="h-full" label="Events" kpi={{ value: br?.buckets.events || 0 }} sub="HR meetup, tech exhibitions" active={bucket === "events"} onClick={() => selectBucket("events")} />
+          <KpiCard className="h-full" label="Miscellaneous" kpi={{ value: br?.buckets.miscellaneous || 0 }} sub="Team lunch, sports day" active={bucket === "miscellaneous"} onClick={() => selectBucket("miscellaneous")} />
         </div>
         <Panel
           className="flex h-full min-h-0 flex-col"
@@ -425,8 +439,8 @@ export function Expenses() {
         </Panel>
       </div>
 
-      <section className="mt-4">
-        <Chips value={bucket} onChange={setBucket} options={BUCKETS} />
+      <section ref={breakdownRef} id="expense-breakdown" className="mt-4 scroll-mt-20">
+        <Chips value={bucket} onChange={selectBucket} options={BUCKETS} />
         {bucket === "camp" ? (
           <p className="mt-2 text-xs text-muted-foreground">
             One row per camp with total cost. Expand a camp for diagnostic, stay, travel, phlebo and other line items.
@@ -577,6 +591,87 @@ export function Expenses() {
                 { key: "description", label: "Description" },
                 { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
                 { key: "status", label: "Status" },
+              ]}
+            />
+          </section>
+        ) : null}
+
+        {bucket === "fixed" || bucket === "events" || bucket === "miscellaneous" ? (
+          <section className="surface-card mt-3 p-3.5 md:p-4">
+            <h2 className="mb-0.5 text-sm font-semibold tracking-tight">
+              {bucket === "fixed" ? "Fixed costs" : bucket === "events" ? "Events" : "Miscellaneous"}
+            </h2>
+            <p className="mb-2.5 text-xs text-muted-foreground">
+              Line items that make up this KPI for the selected period
+            </p>
+            <DataTable
+              rows={bucketExpenseRows as unknown as Record<string, unknown>[]}
+              empty="No expenses in this category yet."
+              columns={[
+                { key: "date", label: "Date" },
+                {
+                  key: "category",
+                  label: "Category",
+                  render: (r) => prettyCampCategory(String(r.subcategory || r.category || "")),
+                },
+                {
+                  key: "description",
+                  label: "Description",
+                  render: (r) => String(r.description || "—"),
+                },
+                {
+                  key: "amount",
+                  label: "Amount",
+                  align: "right",
+                  render: (r) => inr(Number(r.amount), false),
+                },
+                {
+                  key: "status",
+                  label: "Status",
+                  render: (r) => <Pill>{String(r.status || "—")}</Pill>,
+                },
+              ]}
+            />
+          </section>
+        ) : null}
+
+        {bucket === "all" ? (
+          <section className="surface-card mt-3 p-3.5 md:p-4">
+            <h2 className="mb-0.5 text-sm font-semibold tracking-tight">All expense line items</h2>
+            <p className="mb-2.5 text-xs text-muted-foreground">
+              Bills that feed the Total KPI (salary & reimbursements are listed above)
+            </p>
+            <DataTable
+              rows={bucketExpenseRows as unknown as Record<string, unknown>[]}
+              empty="No expenses yet."
+              columns={[
+                { key: "date", label: "Date" },
+                {
+                  key: "category",
+                  label: "Category",
+                  render: (r) => prettyCampCategory(String(r.subcategory || r.category || "")),
+                },
+                {
+                  key: "description",
+                  label: "Description",
+                  render: (r) => String(r.description || "—"),
+                },
+                {
+                  key: "camp",
+                  label: "Camp",
+                  render: (r) => (r.camp ? campDisplayName(String(r.camp)) : "—"),
+                },
+                {
+                  key: "amount",
+                  label: "Amount",
+                  align: "right",
+                  render: (r) => inr(Number(r.amount), false),
+                },
+                {
+                  key: "status",
+                  label: "Status",
+                  render: (r) => <Pill>{String(r.status || "—")}</Pill>,
+                },
               ]}
             />
           </section>
