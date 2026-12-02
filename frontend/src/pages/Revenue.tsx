@@ -40,10 +40,8 @@ type RevenueReport = {
 
 const CHANNELS = [
   { id: "all", label: "All" },
-  { id: "camp", label: "Camp" },
   { id: "b2b", label: "B2B" },
   { id: "b2c", label: "B2C" },
-  { id: "online_pt", label: "Online PT" },
   { id: "consultation", label: "Consultation" },
   { id: "other", label: "Other" },
 ];
@@ -54,11 +52,10 @@ const GRAINS = [
 ];
 
 const CHANNEL_LABELS: Record<string, string> = {
-  camp: "B2B Camp",
+  camp: "B2B",
   b2b: "B2B",
-  app: "B2C / App",
+  app: "B2C",
   b2c: "B2C",
-  online_pt: "Online PT",
   consultation: "Consultation",
   other: "Other",
   unassigned: "Unassigned",
@@ -66,14 +63,30 @@ const CHANNEL_LABELS: Record<string, string> = {
 
 function channelLabel(key: string | null | undefined): string {
   if (!key) return "Unassigned";
-  return CHANNEL_LABELS[key] || key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  const normalized = normalizeChannel(key);
+  return CHANNEL_LABELS[normalized] || CHANNEL_LABELS[key] || key.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function normalizeChannel(ch: string | null | undefined): string {
   const c = (ch || "other").toLowerCase();
-  if (c === "app") return "b2c";
+  if (c === "camp" || c === "b2b") return "b2b";
+  if (c === "app" || c === "b2c") return "b2c";
+  if (c === "consultation") return "consultation";
   if (CHANNELS.some((x) => x.id === c)) return c;
   return "other";
+}
+
+/** Roll raw ledger channels into the display buckets used on this page. */
+function rollupChannels(rows: NamedAmt[]): { label: string; amount: number }[] {
+  const map = new Map<string, number>();
+  for (const r of rows) {
+    if (r.amount <= 0) continue;
+    const id = normalizeChannel(r.key);
+    map.set(id, (map.get(id) || 0) + r.amount);
+  }
+  return Array.from(map.entries())
+    .map(([id, amount]) => ({ label: channelLabel(id), amount }))
+    .sort((a, b) => b.amount - a.amount);
 }
 
 function campDisplayName(raw: string): string {
@@ -143,10 +156,7 @@ export function Revenue() {
 
   const chart =
     grain === "channel"
-      ? (br?.by_channel || [])
-          .filter((r) => r.amount > 0)
-          .map((r) => ({ label: channelLabel(r.key), amount: r.amount }))
-          .sort((a, b) => b.amount - a.amount)
+      ? rollupChannels(br?.by_channel || [])
       : (br?.by_month || []).map((r) => {
           const m = /^(\d{4})-(\d{2})$/.exec(r.key);
           if (m) {
@@ -195,7 +205,7 @@ export function Revenue() {
     <div className="min-w-0">
       <PageHeader
         title="Revenue"
-        subtitle="Camp, B2B, B2C and other income — posted by channel so you can see where money comes from."
+        subtitle="B2B, B2C and other income — posted by channel so you can see where money comes from."
         actions={
           <button className={open ? "btn-primary" : "btn-secondary"} onClick={() => setOpen((v) => !v)}>
             Record revenue
@@ -209,7 +219,7 @@ export function Revenue() {
       ) : null}
 
       <div className="mt-3 grid items-stretch gap-3 lg:grid-cols-2">
-        <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+        <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3">
           <KpiCard
             className="h-full"
             label="Total"
@@ -219,17 +229,9 @@ export function Revenue() {
           />
           <KpiCard
             className="h-full"
-            label="Camp"
-            kpi={{ value: bucketAmount(br?.buckets, "camp") }}
-            sub="B2B camp invoices"
-            active={bucket === "camp"}
-            onClick={() => selectBucket("camp")}
-          />
-          <KpiCard
-            className="h-full"
             label="B2B"
-            kpi={{ value: bucketAmount(br?.buckets, "b2b") }}
-            sub="Corporate & retainers"
+            kpi={{ value: bucketAmount(br?.buckets, "b2b", "camp") }}
+            sub="Camps, corporate & retainers"
             active={bucket === "b2b"}
             onClick={() => selectBucket("b2b")}
           />
@@ -243,13 +245,6 @@ export function Revenue() {
           />
           <KpiCard
             className="h-full"
-            label="Online PT"
-            kpi={{ value: bucketAmount(br?.buckets, "online_pt") }}
-            active={bucket === "online_pt"}
-            onClick={() => selectBucket("online_pt")}
-          />
-          <KpiCard
-            className="h-full"
             label="Consultation"
             kpi={{ value: bucketAmount(br?.buckets, "consultation") }}
             active={bucket === "consultation"}
@@ -258,7 +253,7 @@ export function Revenue() {
           <KpiCard
             className="h-full"
             label="Other"
-            kpi={{ value: bucketAmount(br?.buckets, "other") }}
+            kpi={{ value: bucketAmount(br?.buckets, "other", "online_pt") }}
             sub="Misc income"
             active={bucket === "other"}
             onClick={() => selectBucket("other")}
@@ -317,9 +312,10 @@ export function Revenue() {
                 <p className="mb-2.5 text-xs text-muted-foreground">Mix of revenue channels for the selected period</p>
                 <DataTable
                   compact
-                  rows={(br?.by_channel || [])
-                    .filter((r) => r.amount > 0)
-                    .map((r) => ({ ...r, id: r.key, label: channelLabel(r.key) })) as unknown as Record<string, unknown>[]}
+                  rows={rollupChannels(br?.by_channel || []).map((r) => ({
+                    ...r,
+                    id: r.label,
+                  })) as unknown as Record<string, unknown>[]}
                   empty="No channel totals yet."
                   columns={[
                     { key: "label", label: "Channel" },
@@ -334,6 +330,38 @@ export function Revenue() {
               </section>
             ) : null}
           </div>
+        ) : null}
+
+        {bucket === "b2b" ? (
+          <section className="surface-card mt-3 p-3.5 md:p-4">
+            <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Camp revenue</h2>
+            <p className="mb-2.5 text-xs text-muted-foreground">B2B income linked to each camp</p>
+            <DataTable
+              rows={campRows.map((r) => ({ ...r, id: r.key })) as unknown as Record<string, unknown>[]}
+              empty="No camp revenue in this period."
+              columns={[
+                {
+                  key: "label",
+                  label: "Camp",
+                  render: (r) => {
+                    const name = campDisplayName(String(r.label || r.key));
+                    if (r.key === "unassigned") return name;
+                    return (
+                      <Link to={`/camps/${String(r.key)}`} className="font-medium text-primary hover:underline">
+                        {name}
+                      </Link>
+                    );
+                  },
+                },
+                {
+                  key: "amount",
+                  label: "Revenue",
+                  align: "right",
+                  render: (r) => inr(Number(r.amount), false),
+                },
+              ]}
+            />
+          </section>
         ) : null}
 
         {bucket === "all" || bucket === "b2c" ? (
@@ -367,39 +395,7 @@ export function Revenue() {
           </section>
         ) : null}
 
-        {bucket === "camp" ? (
-          <section className="surface-card mt-3 p-3.5 md:p-4">
-            <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Camp revenue</h2>
-            <p className="mb-2.5 text-xs text-muted-foreground">Posted income linked to each camp</p>
-            <DataTable
-              rows={campRows.map((r) => ({ ...r, id: r.key })) as unknown as Record<string, unknown>[]}
-              empty="No camp revenue in this period."
-              columns={[
-                {
-                  key: "label",
-                  label: "Camp",
-                  render: (r) => {
-                    const name = campDisplayName(String(r.label || r.key));
-                    if (r.key === "unassigned") return name;
-                    return (
-                      <Link to={`/camps/${String(r.key)}`} className="font-medium text-primary hover:underline">
-                        {name}
-                      </Link>
-                    );
-                  },
-                },
-                {
-                  key: "amount",
-                  label: "Revenue",
-                  align: "right",
-                  render: (r) => inr(Number(r.amount), false),
-                },
-              ]}
-            />
-          </section>
-        ) : null}
-
-        {(bucket === "online_pt" || bucket === "consultation" || bucket === "other") ? (
+        {(bucket === "consultation" || bucket === "other") ? (
           <section className="surface-card mt-3 p-3.5 md:p-4">
             <h2 className="mb-0.5 text-sm font-semibold tracking-tight">{channelLabel(bucket)} line items</h2>
             <p className="mb-2.5 text-xs text-muted-foreground">Transactions that make up this KPI</p>
@@ -411,10 +407,10 @@ export function Revenue() {
           </section>
         ) : null}
 
-        {bucket === "all" || bucket === "camp" || bucket === "b2b" || bucket === "b2c" ? (
+        {bucket === "all" || bucket === "b2b" || bucket === "b2c" ? (
           <section className="surface-card mt-3 p-3.5 md:p-4">
             <h2 className="mb-0.5 text-sm font-semibold tracking-tight">
-              {bucket === "all" ? "All revenue line items" : `${channelLabel(bucket === "b2c" ? "b2c" : bucket)} line items`}
+              {bucket === "all" ? "All revenue line items" : `${channelLabel(bucket)} line items`}
             </h2>
             <p className="mb-2.5 text-xs text-muted-foreground">
               {bucket === "all"

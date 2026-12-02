@@ -226,11 +226,11 @@ export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () =
         body: JSON.stringify({
           txn_date: date,
           amount: Number(amount),
-          channel,
+          channel: campId ? "camp" : channel,
           camp_id: campId || null,
           package_id: pkg || null,
           client_id: client || null,
-          payment_status: channel === "b2b" ? "unpaid" : "paid",
+          payment_status: channel === "b2b" || campId ? "unpaid" : "paid",
           description: "Manual revenue entry",
         }),
       }),
@@ -244,17 +244,17 @@ export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () =
     <PanelForm title="Record revenue" submit="Post to ledger" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }}>
       <Field label="Date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
       <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
-      <Field label="Channel">
-        <select className={inputClass} value={channel} onChange={(e) => setChannel(e.target.value)}>
-          <option value="camp">B2B Camp</option>
-          <option value="b2b">B2B</option>
-          <option value="app">B2C / App</option>
-          <option value="b2c">B2C</option>
-          <option value="online_pt">Online Personal Training</option>
-          <option value="consultation">Consultation</option>
-          <option value="other">Other</option>
-        </select>
-      </Field>
+      {campId ? null : (
+        <Field label="Channel">
+          <select className={inputClass} value={channel} onChange={(e) => setChannel(e.target.value)}>
+            <option value="b2b">B2B</option>
+            <option value="app">B2C / App</option>
+            <option value="b2c">B2C</option>
+            <option value="consultation">Consultation</option>
+            <option value="other">Other</option>
+          </select>
+        </Field>
+      )}
       <Field label="Package">
         <select className={inputClass} value={pkg} onChange={(e) => setPkg(e.target.value)}>
           <option value="">—</option>
