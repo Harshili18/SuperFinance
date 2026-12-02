@@ -72,7 +72,43 @@ export function Camps() {
         title="Camps"
         subtitle="Revenue, cost, profit % and ROI from camp-linked money in and money out."
         actions={
-          <div className="flex gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            <div className="w-[9.5rem]">
+              <CreatableSelect
+                value={statusFilter}
+                onChange={setStatusFilter}
+                options={[
+                  { value: "planned", label: "Planned" },
+                  { value: "confirmed", label: "Confirmed" },
+                  { value: "in_progress", label: "In progress" },
+                  { value: "completed", label: "Completed" },
+                  { value: "cancelled", label: "Cancelled" },
+                ]}
+                emptyOption="All statuses"
+                allowCreate={false}
+                placeholder="Status…"
+              />
+            </div>
+            <div className="w-[8.5rem]">
+              <CreatableSelect
+                value={cityFilter}
+                onChange={setCityFilter}
+                options={(lu?.cities || []).map((c) => ({ value: c.name, label: c.name }))}
+                emptyOption="All cities"
+                allowCreate={false}
+                placeholder="City…"
+              />
+            </div>
+            <div className="w-[8.75rem]">
+              <CreatableSelect
+                value={clientFilter}
+                onChange={setClientFilter}
+                options={(lu?.clients || []).map((c) => ({ value: c.name, label: c.name }))}
+                emptyOption="All clients"
+                allowCreate={false}
+                placeholder="Client…"
+              />
+            </div>
             <button className="btn-secondary" onClick={() => downloadExport("camps")}>Export CSV</button>
             <button className="btn-primary" onClick={() => setOpen(true)}>New camp</button>
           </div>
@@ -125,39 +161,6 @@ export function Camps() {
           <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Cancel</button>
         </form>
       ) : null}
-
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <CreatableSelect
-          value={statusFilter}
-          onChange={setStatusFilter}
-          options={[
-            { value: "planned", label: "Planned" },
-            { value: "confirmed", label: "Confirmed" },
-            { value: "in_progress", label: "In progress" },
-            { value: "completed", label: "Completed" },
-            { value: "cancelled", label: "Cancelled" },
-          ]}
-          emptyOption="All statuses"
-          allowCreate={false}
-          placeholder="Status…"
-        />
-        <CreatableSelect
-          value={cityFilter}
-          onChange={setCityFilter}
-          options={(lu?.cities || []).map((c) => ({ value: c.name, label: c.name }))}
-          emptyOption="All cities"
-          allowCreate={false}
-          placeholder="City…"
-        />
-        <CreatableSelect
-          value={clientFilter}
-          onChange={setClientFilter}
-          options={(lu?.clients || []).map((c) => ({ value: c.name, label: c.name }))}
-          emptyOption="All clients"
-          allowCreate={false}
-          placeholder="Client…"
-        />
-      </div>
 
       <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
         <KpiCard label="Camps" kpi={{ value: totals.camps }} format="number" />
