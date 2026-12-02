@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { inr } from "../lib/format";
@@ -60,6 +60,10 @@ type Detail = {
   money_out?: { id: string; date: string; type: string; category: string; description: string; amount: number }[];
   cost_mix?: { key: string; amount: number }[];
   analysis?: string[];
+  invoice_amount?: number;
+  amount_collected?: number;
+  outstanding_receivable?: number;
+  flags?: string[];
 };
 
 function ClaimPay({ id, status }: { id: string; status: string }) {
@@ -84,8 +88,10 @@ export function CampDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const [tab, setTab] = useState("overview");
+  const [activeKpi, setActiveKpi] = useState<string | null>(null);
   const [form, setForm] = useState<"none" | "expense" | "revenue" | "traveller">("none");
   const [expandedTraveller, setExpandedTraveller] = useState<string | null>(null);
+  const detailRef = useRef<HTMLElement | null>(null);
   const { data, isLoading, error } = useQuery({ queryKey: ["camp", id], queryFn: () => api<Detail>(`/camps/${id}`) });
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading camp…</p>;
   if (error || !data) return <p className="text-sm text-negative">Could not load this camp.</p>;
@@ -96,6 +102,14 @@ export function CampDetail() {
     ["diagnostic", "lab", "lab_partners", "metsights", "doctors", "nutritionists"].includes(String(t.category || "")),
   );
   const packageRows = moneyIn;
+
+  const focusTab = (kpi: string, nextTab: string) => {
+    setActiveKpi(kpi);
+    setTab(nextTab);
+    requestAnimationFrame(() => {
+      detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  };
 
   return (
     <div className="min-w-0 space-y-3">
@@ -109,7 +123,7 @@ export function CampDetail() {
       </button>
       <PageHeader
         title={data.name}
-        subtitle={`${data.camp_number} · ${data.city || "—"} · ${data.client || "B2C"} · ${data.date}`}
+        subtitle={`${data.camp_number} · ${data.city || "—"} · ${data.client || "B2C"} · ${data.date} · Click a card to see where the number comes from`}
         actions={
           <>
             <button
@@ -143,23 +157,73 @@ export function CampDetail() {
       ) : null}
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-        <KpiCard label="Revenue" kpi={{ value: data.revenue }} />
-        <KpiCard label="Direct cost" kpi={{ value: data.direct_cost }} />
-        <KpiCard label="Profit" kpi={{ value: data.net_profit }} />
-        <KpiCard label="ROI" kpi={{ value: data.roi }} format="pct" sub="Profit ÷ investment" />
-        <KpiCard label="Invoice amount" kpi={{ value: Number((data as Detail & { invoice_amount?: number }).invoice_amount || 0) }} />
-        <KpiCard label="Collected" kpi={{ value: Number((data as Detail & { amount_collected?: number }).amount_collected || 0) }} />
-        <KpiCard label="Outstanding" kpi={{ value: Number((data as Detail & { outstanding_receivable?: number }).outstanding_receivable || 0) }} />
+        <KpiCard
+          label="Revenue"
+          kpi={{ value: data.revenue }}
+          active={activeKpi === "revenue"}
+          onClick={() => focusTab("revenue", "revenue")}
+        />
+        <KpiCard
+          label="Direct cost"
+          kpi={{ value: data.direct_cost }}
+          active={activeKpi === "direct_cost"}
+          onClick={() => focusTab("direct_cost", "expenses")}
+        />
+        <KpiCard
+          label="Profit"
+          kpi={{ value: data.net_profit }}
+          active={activeKpi === "profit"}
+          onClick={() => focusTab("profit", "overview")}
+        />
+        <KpiCard
+          label="ROI"
+          kpi={{ value: data.roi }}
+          format="pct"
+          sub="Profit ÷ investment"
+          active={activeKpi === "roi"}
+          onClick={() => focusTab("roi", "overview")}
+        />
+        <KpiCard
+          label="Invoice amount"
+          kpi={{ value: Number(data.invoice_amount || 0) }}
+          active={activeKpi === "invoice"}
+          onClick={() => {
+            setActiveKpi("invoice");
+            nav("/invoices");
+          }}
+        />
+        <KpiCard
+          label="Collected"
+          kpi={{ value: Number(data.amount_collected || 0) }}
+          active={activeKpi === "collected"}
+          onClick={() => {
+            setActiveKpi("collected");
+            nav("/invoices?tab=payments");
+          }}
+        />
+        <KpiCard
+          label="Outstanding"
+          kpi={{ value: Number(data.outstanding_receivable || 0) }}
+          active={activeKpi === "outstanding"}
+          onClick={() => {
+            setActiveKpi("outstanding");
+            nav("/invoices?tab=receivables");
+          }}
+        />
       </div>
-      {(data as Detail & { flags?: string[] }).flags?.length ? (
+      {data.flags?.length ? (
         <p className="text-xs text-warning">
-          Flags: {(data as Detail & { flags?: string[] }).flags!.map((f) => f.replace(/_/g, " ")).join(" · ")}
+          Flags: {data.flags.map((f) => f.replace(/_/g, " ")).join(" · ")}
         </p>
       ) : null}
 
+      <section ref={detailRef} className="scroll-mt-20 space-y-3">
       <Chips
         value={tab}
-        onChange={setTab}
+        onChange={(next) => {
+          setActiveKpi(null);
+          setTab(next);
+        }}
         options={[
           { id: "overview", label: "Overview" },
           { id: "revenue", label: "Revenue" },
@@ -309,6 +373,7 @@ export function CampDetail() {
           )}
         </Section>
       ) : null}
+      </section>
 
     </div>
   );

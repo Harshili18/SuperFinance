@@ -88,7 +88,7 @@ export function Camps() {
         title="Camps"
         subtitle="Revenue, cost, profit % and ROI from camp-linked money in and money out. Click a card to see the camps behind it."
         actions={
-          <div className="flex flex-wrap items-center justify-end gap-2">
+          <>
             <div className="w-[9.5rem]">
               <CreatableSelect
                 value={statusFilter}
@@ -127,7 +127,7 @@ export function Camps() {
             </div>
             <button className="btn-secondary" onClick={() => downloadExport("camps")}>Export CSV</button>
             <button className="btn-primary" onClick={() => setOpen(true)}>New camp</button>
-          </div>
+          </>
         }
       />
 

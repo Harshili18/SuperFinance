@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api, apiUrl } from "../lib/api";
 import { toQuery, useFilters } from "../lib/filters";
 import { inr } from "../lib/format";
@@ -9,9 +10,12 @@ import { KpiCard } from "../components/KpiCard";
 import { Chips, downloadExport } from "../components/FormKit";
 import { InvoiceForm, PaymentForm, SendInvoiceModal } from "../components/MoneyForms";
 
+const INVOICE_TABS = ["invoices", "payments", "receivables", "payables", "bills"] as const;
+
 export function Invoices() {
   const qc = useQueryClient();
   const { filters } = useFilters();
+  const [searchParams] = useSearchParams();
   const [tab, setTab] = useState("invoices");
   const [open, setOpen] = useState<"none" | "invoice" | "payment">("none");
   const [sendTarget, setSendTarget] = useState<{ id: string; number?: string; client?: string; total?: number } | null>(null);
@@ -19,6 +23,11 @@ export function Invoices() {
   const { data: payments } = useQuery({ queryKey: ["payments"], queryFn: () => api<{ items: Record<string, unknown>[] }>("/payments"), enabled: tab === "payments" });
   const { data: ar } = useQuery({ queryKey: ["ar"], queryFn: () => api<{ total: number; buckets: Record<string, number> }>("/reports/receivables") });
   const { data: ap } = useQuery({ queryKey: ["ap", filters], queryFn: () => api<{ total: number; items: Record<string, unknown>[] }>(`/reports/payables${toQuery(filters)}`), enabled: tab === "payables" || tab === "bills" });
+
+  useEffect(() => {
+    const raw = (searchParams.get("tab") || "").toLowerCase();
+    if (INVOICE_TABS.includes(raw as (typeof INVOICE_TABS)[number])) setTab(raw);
+  }, [searchParams]);
 
   return (
     <div>

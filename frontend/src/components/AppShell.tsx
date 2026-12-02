@@ -274,11 +274,13 @@ export function AppShell() {
 export function PageHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: React.ReactNode }) {
   return (
     <div className="flex min-w-0 flex-wrap items-end justify-between gap-2">
-      <div className="min-w-0">
+      <div className="min-w-0 flex-1 basis-[16rem]">
         <h1 className="truncate text-xl font-bold tracking-tight text-foreground md:text-2xl">{title}</h1>
         {subtitle ? <p className="mt-0.5 max-w-2xl text-sm text-muted-foreground">{subtitle}</p> : null}
       </div>
-      {actions ? <div className="flex shrink-0 flex-wrap items-center gap-2">{actions}</div> : null}
+      {actions ? (
+        <div className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>
+      ) : null}
     </div>
   );
 }

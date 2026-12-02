@@ -1327,27 +1327,53 @@ export function MonthlyClaimForm({ onDone, seed }: { onDone?: () => void; seed?:
   );
 }
 
-export function ClinicianForm({ kind, onDone }: { kind: "doctor" | "nutritionist"; onDone?: () => void }) {
+export type ClinicianInitial = {
+  id: string;
+  name: string;
+  specialty?: string | null;
+  typical_fee?: number;
+  phone?: string | null;
+};
+
+export function ClinicianForm({
+  kind,
+  initial,
+  onDone,
+}: {
+  kind: "doctor" | "nutritionist";
+  initial?: ClinicianInitial;
+  onDone?: () => void;
+}) {
   const qc = useQueryClient();
-  const [name, setName] = useState("");
-  const [specialty, setSpecialty] = useState("");
-  const [fee, setFee] = useState("");
+  const isEdit = !!initial?.id;
+  const [name, setName] = useState(initial?.name || "");
+  const [specialty, setSpecialty] = useState(initial?.specialty || "");
+  const [fee, setFee] = useState(initial?.typical_fee != null ? String(initial.typical_fee) : "");
   const mut = useMutation({
     mutationFn: () =>
-      api("/clinicians", {
-        method: "POST",
-        body: JSON.stringify({ name, kind, specialty, typical_fee: Number(fee || 0) }),
+      api(isEdit ? `/clinicians/${initial!.id}` : "/clinicians", {
+        method: isEdit ? "PATCH" : "POST",
+        body: JSON.stringify({ name, kind, specialty: specialty || null, typical_fee: Number(fee || 0) }),
       }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["clinicians"] });
+      qc.invalidateQueries({ queryKey: ["lookups"] });
       onDone?.();
     },
   });
+  const title = isEdit
+    ? kind === "doctor"
+      ? "Edit doctor"
+      : "Edit nutritionist"
+    : kind === "doctor"
+      ? "Add doctor"
+      : "Add nutritionist";
   return (
-    <PanelForm title={kind === "doctor" ? "Add doctor" : "Add nutritionist"} submit="Save" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
+    <PanelForm title={title} submit={isEdit ? "Save changes" : "Save"} busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
       <Field label="Name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></Field>
       <Field label="Specialty"><input className={inputClass} value={specialty} onChange={(e) => setSpecialty(e.target.value)} /></Field>
       <Field label="Typical fee (₹)"><input className={inputClass} type="number" min="0" value={fee} onChange={(e) => setFee(e.target.value)} /></Field>
+      {mut.isError ? <p className="text-sm text-sf-accent md:col-span-3">{(mut.error as Error).message}</p> : null}
     </PanelForm>
   );
 }
@@ -1457,40 +1483,74 @@ export function PackageForm({ onDone }: { onDone?: () => void }) {
   );
 }
 
-export function PartnerForm({ onDone }: { onDone?: () => void }) {
+export type PartnerInitial = {
+  id: string;
+  name: string;
+  gstin?: string | null;
+  contact?: string | null;
+};
+
+export function PartnerForm({ initial, onDone }: { initial?: PartnerInitial; onDone?: () => void }) {
   const qc = useQueryClient();
-  const [name, setName] = useState("");
-  const [gstin, setGstin] = useState("");
+  const isEdit = !!initial?.id;
+  const [name, setName] = useState(initial?.name || "");
+  const [gstin, setGstin] = useState(initial?.gstin || "");
   const mut = useMutation({
-    mutationFn: () => api("/partners", { method: "POST", body: JSON.stringify({ name, gstin }) }),
+    mutationFn: () =>
+      api(isEdit ? `/partners/${initial!.id}` : "/partners", {
+        method: isEdit ? "PATCH" : "POST",
+        body: JSON.stringify({ name, gstin: gstin || null }),
+      }),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["partners"] });
+      qc.invalidateQueries({ queryKey: ["lookups"] });
       onDone?.();
     },
   });
   return (
-    <PanelForm title="New diagnostic partner" submit="Create" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
+    <PanelForm
+      title={isEdit ? "Edit diagnostic partner" : "New diagnostic partner"}
+      submit={isEdit ? "Save changes" : "Create"}
+      busy={mut.isPending}
+      onSubmit={(e) => { e.preventDefault(); mut.mutate(); }}
+      onCancel={onDone}
+    >
       <Field label="Name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></Field>
       <Field label="GSTIN"><input className={inputClass} value={gstin} onChange={(e) => setGstin(e.target.value)} /></Field>
+      {mut.isError ? <p className="text-sm text-sf-accent md:col-span-3">{(mut.error as Error).message}</p> : null}
     </PanelForm>
   );
 }
 
-export function EmployeeForm({ onDone }: { onDone?: () => void }) {
+export type EmployeeInitial = {
+  id: string;
+  employee_code?: string;
+  code?: string;
+  name: string;
+  department?: string | null;
+  designation?: string | null;
+  joining_date?: string | null;
+  monthly_salary?: number;
+  ctc?: number;
+  city_id?: string | null;
+};
+
+export function EmployeeForm({ initial, onDone }: { initial?: EmployeeInitial; onDone?: () => void }) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
-  const [code, setCode] = useState("");
-  const [name, setName] = useState("");
-  const [department, setDepartment] = useState("");
-  const [designation, setDesignation] = useState("");
-  const [joiningDate, setJoiningDate] = useState("");
-  const [salary, setSalary] = useState("");
-  const [ctc, setCtc] = useState("");
-  const [city, setCity] = useState("");
+  const isEdit = !!initial?.id;
+  const [code, setCode] = useState(initial?.employee_code || initial?.code || "");
+  const [name, setName] = useState(initial?.name || "");
+  const [department, setDepartment] = useState(initial?.department || "");
+  const [designation, setDesignation] = useState(initial?.designation || "");
+  const [joiningDate, setJoiningDate] = useState(initial?.joining_date || "");
+  const [salary, setSalary] = useState(initial?.monthly_salary != null ? String(initial.monthly_salary) : "");
+  const [ctc, setCtc] = useState(initial?.ctc != null ? String(initial.ctc) : "");
+  const [city, setCity] = useState(initial?.city_id || "");
   const mut = useMutation({
     mutationFn: () =>
-      api("/employees", {
-        method: "POST",
+      api(isEdit ? `/employees/${initial!.id}` : "/employees", {
+        method: isEdit ? "PATCH" : "POST",
         body: JSON.stringify({
           employee_code: code,
           name,
@@ -1509,7 +1569,13 @@ export function EmployeeForm({ onDone }: { onDone?: () => void }) {
     },
   });
   return (
-    <PanelForm title="Add employee" submit="Save employee" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
+    <PanelForm
+      title={isEdit ? "Edit employee" : "Add employee"}
+      submit={isEdit ? "Save changes" : "Save employee"}
+      busy={mut.isPending}
+      onSubmit={(e) => { e.preventDefault(); mut.mutate(); }}
+      onCancel={onDone}
+    >
       <Field label="Employee code"><input className={inputClass} value={code} onChange={(e) => setCode(e.target.value)} placeholder="e.g. EMP-012" required /></Field>
       <Field label="Full name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></Field>
       <Field label="Department"><input className={inputClass} value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="Ops, Sales…" /></Field>
@@ -1532,24 +1598,43 @@ export function EmployeeForm({ onDone }: { onDone?: () => void }) {
   );
 }
 
-export function CampDataForm({ onDone }: { onDone?: () => void }) {
+export type CampInitial = {
+  id: string;
+  name: string;
+  date?: string;
+  camp_date?: string;
+  location?: string | null;
+  city_id?: string | null;
+  client_id?: string | null;
+  start_time?: string | null;
+  end_time?: string | null;
+  channel?: string;
+  expected_attendees?: number;
+  budget?: number;
+  notes?: string | null;
+  status?: string;
+  camp_type?: string;
+};
+
+export function CampDataForm({ initial, onDone }: { initial?: CampInitial; onDone?: () => void }) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
-  const [name, setName] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [location, setLocation] = useState("");
-  const [city, setCity] = useState("");
-  const [client, setClient] = useState("");
-  const [startTime, setStartTime] = useState("");
-  const [endTime, setEndTime] = useState("");
-  const [channel, setChannel] = useState("b2b");
-  const [attendees, setAttendees] = useState("");
-  const [budget, setBudget] = useState("");
-  const [notes, setNotes] = useState("");
+  const isEdit = !!initial?.id;
+  const [name, setName] = useState(initial?.name || "");
+  const [date, setDate] = useState(initial?.date || initial?.camp_date || new Date().toISOString().slice(0, 10));
+  const [location, setLocation] = useState(initial?.location || "");
+  const [city, setCity] = useState(initial?.city_id || "");
+  const [client, setClient] = useState(initial?.client_id || "");
+  const [startTime, setStartTime] = useState(initial?.start_time || "");
+  const [endTime, setEndTime] = useState(initial?.end_time || "");
+  const [channel, setChannel] = useState(initial?.channel || "b2b");
+  const [attendees, setAttendees] = useState(initial?.expected_attendees != null ? String(initial.expected_attendees) : "");
+  const [budget, setBudget] = useState(initial?.budget != null ? String(initial.budget) : "");
+  const [notes, setNotes] = useState(initial?.notes || "");
   const mut = useMutation({
     mutationFn: () =>
-      api("/camps", {
-        method: "POST",
+      api(isEdit ? `/camps/${initial!.id}` : "/camps", {
+        method: isEdit ? "PATCH" : "POST",
         body: JSON.stringify({
           name,
           camp_date: date,
@@ -1562,7 +1647,8 @@ export function CampDataForm({ onDone }: { onDone?: () => void }) {
           expected_attendees: Number(attendees || 0),
           budget: Number(budget || 0),
           notes: notes || null,
-          status: "planned",
+          status: initial?.status || "planned",
+          camp_type: initial?.camp_type || "corporate",
         }),
       }),
     onSuccess: () => {
@@ -1572,7 +1658,13 @@ export function CampDataForm({ onDone }: { onDone?: () => void }) {
     },
   });
   return (
-    <PanelForm title="Add camp" submit="Save camp" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
+    <PanelForm
+      title={isEdit ? "Edit camp" : "Add camp"}
+      submit={isEdit ? "Save changes" : "Save camp"}
+      busy={mut.isPending}
+      onSubmit={(e) => { e.preventDefault(); mut.mutate(); }}
+      onCancel={onDone}
+    >
       <Field label="Camp name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></Field>
       <Field label="Camp date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
       <Field label="Location"><input className={inputClass} value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Venue / address" /></Field>

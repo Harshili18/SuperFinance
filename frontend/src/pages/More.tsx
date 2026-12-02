@@ -837,10 +837,79 @@ const SETTINGS_TABS = [
 ] as const;
 
 type SettingsTab = (typeof SETTINGS_TABS)[number]["id"];
+type SettingsPanel = "none" | "add" | "edit" | "pay";
+type DeleteTarget = { id: string; name: string };
+
+function SettingsRowActions({
+  onEdit,
+  onDelete,
+  onPay,
+}: {
+  onEdit: () => void;
+  onDelete: () => void;
+  onPay?: () => void;
+}) {
+  return (
+    <div className="flex items-center justify-end gap-2">
+      {onPay ? (
+        <button type="button" className="text-xs font-semibold text-primary" onClick={(e) => { e.stopPropagation(); onPay(); }}>
+          Pay
+        </button>
+      ) : null}
+      <button type="button" className="text-xs font-semibold text-primary" onClick={(e) => { e.stopPropagation(); onEdit(); }}>
+        Edit
+      </button>
+      <button type="button" className="text-xs font-semibold text-negative" onClick={(e) => { e.stopPropagation(); onDelete(); }}>
+        Delete
+      </button>
+    </div>
+  );
+}
+
+function ConfirmDeleteModal({
+  title,
+  name,
+  busy,
+  error,
+  onConfirm,
+  onClose,
+}: {
+  title: string;
+  name: string;
+  busy?: boolean;
+  error?: string;
+  onConfirm: () => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-2xl bg-white p-4 shadow-xl md:p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-3">
+          <div className="text-sm font-semibold">{title}</div>
+          <p className="mt-1 text-xs text-muted-foreground">
+            This removes <span className="font-medium text-foreground">{name}</span> from active lists. Existing records stay linked for history.
+          </p>
+        </div>
+        {error ? <p className="mb-3 text-sm text-negative">{error}</p> : null}
+        <div className="flex gap-2">
+          <button type="button" className="btn-primary bg-negative hover:bg-negative/90" disabled={busy} onClick={onConfirm}>
+            {busy ? "Deleting…" : "Delete"}
+          </button>
+          <button type="button" className="btn-ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function SettingsPage() {
+  const qc = useQueryClient();
   const [tab, setTab] = useState<SettingsTab>("employees");
-  const [open, setOpen] = useState<"none" | "add" | string>("none");
+  const [panel, setPanel] = useState<SettingsPanel>("none");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
   const [clinicianKind, setClinicianKind] = useState<"doctor" | "nutritionist">("doctor");
 
   const { data: employees } = useQuery({
@@ -850,11 +919,14 @@ export function SettingsPage() {
         items: {
           id: string;
           code: string;
+          employee_code: string;
           name: string;
           department: string | null;
           designation: string | null;
+          joining_date: string | null;
           monthly_salary: number;
           ctc: number;
+          city_id: string | null;
           status: string;
         }[];
       }>("/employees"),
@@ -871,6 +943,14 @@ export function SettingsPage() {
           location: string | null;
           city: string | null;
           client: string | null;
+          city_id: string | null;
+          client_id: string | null;
+          start_time: string | null;
+          end_time: string | null;
+          expected_attendees: number;
+          budget: number;
+          notes: string | null;
+          camp_type: string;
           status: string;
           channel: string;
         }[];
@@ -888,37 +968,87 @@ export function SettingsPage() {
     enabled: tab === "clinicians",
   });
 
+  const deletePath: Record<SettingsTab, string> = {
+    employees: "/employees",
+    camps: "/camps",
+    partners: "/partners",
+    clinicians: "/clinicians",
+  };
+  const deleteQueryKey: Record<SettingsTab, string> = {
+    employees: "employees",
+    camps: "camps",
+    partners: "partners",
+    clinicians: "clinicians",
+  };
+
+  const deleteMut = useMutation({
+    mutationFn: (id: string) => api(`${deletePath[tab]}/${id}`, { method: "DELETE" }),
+    onSuccess: (_data, id) => {
+      qc.invalidateQueries({ queryKey: [deleteQueryKey[tab]] });
+      qc.invalidateQueries({ queryKey: ["lookups"] });
+      setDeleteTarget(null);
+      if (selectedId === id) {
+        setPanel("none");
+        setSelectedId(null);
+      }
+    },
+  });
+
+  const closePanel = () => {
+    setPanel("none");
+    setSelectedId(null);
+  };
+
   const switchTab = (next: string) => {
     setTab(next as SettingsTab);
-    setOpen("none");
+    closePanel();
+    setDeleteTarget(null);
+  };
+
+  const openEdit = (id: string) => {
+    setSelectedId(id);
+    setPanel("edit");
+  };
+  const openDelete = (id: string, name: string) => {
+    deleteMut.reset();
+    setDeleteTarget({ id, name });
   };
 
   const clinicianRows = (clinicians?.items || []).filter((r) => r.kind === clinicianKind);
-  const paying =
-    tab === "clinicians" && typeof open === "string" && open !== "none" && open !== "add"
-      ? clinicianRows.find((r) => r.id === open)
-      : null;
+  const employeeRows = employees?.items || [];
+  const campRows = (camps?.items || []).map((c) => ({ ...c, id: c.camp_id }));
+  const partnerRows = partners?.items || [];
 
-  const tabMeta: Record<SettingsTab, { title: string; hint: string; actionLabel: string }> = {
+  const editingEmployee = panel === "edit" && tab === "employees" ? employeeRows.find((r) => r.id === selectedId) : null;
+  const editingCamp = panel === "edit" && tab === "camps" ? campRows.find((r) => r.id === selectedId) : null;
+  const editingPartner = panel === "edit" && tab === "partners" ? partnerRows.find((r) => String(r.id) === selectedId) : null;
+  const editingClinician = panel === "edit" && tab === "clinicians" ? clinicianRows.find((r) => String(r.id) === selectedId) : null;
+  const paying = panel === "pay" && tab === "clinicians" ? clinicianRows.find((r) => String(r.id) === selectedId) : null;
+
+  const tabMeta: Record<SettingsTab, { title: string; hint: string; actionLabel: string; deleteTitle: string }> = {
     employees: {
       title: "Employees",
       hint: "Staff on payroll — used for reimbursements and camp claims.",
       actionLabel: "Add employee",
+      deleteTitle: "Delete employee?",
     },
     camps: {
       title: "Camps",
       hint: "Camp master data — name, date, location, and related details.",
       actionLabel: "Add camp",
+      deleteTitle: "Cancel camp?",
     },
     partners: {
       title: "Diagnostic partners",
       hint: "Labs and partners used for camp diagnostics and payouts.",
       actionLabel: "Add partner",
+      deleteTitle: "Delete partner?",
     },
     clinicians: {
       title: clinicianKind === "doctor" ? "Doctors" : "Nutritionists",
       hint: "People paid for camps and consults — not on payroll.",
       actionLabel: clinicianKind === "doctor" ? "Add doctor" : "Add nutritionist",
+      deleteTitle: clinicianKind === "doctor" ? "Delete doctor?" : "Delete nutritionist?",
     },
   };
   const meta = tabMeta[tab];
@@ -933,7 +1063,14 @@ export function SettingsPage() {
           <h2 className="text-sm font-semibold tracking-tight">{meta.title}</h2>
           <p className="text-xs text-muted-foreground">{meta.hint}</p>
         </div>
-        <button type="button" className="btn-primary" onClick={() => setOpen("add")}>
+        <button
+          type="button"
+          className="btn-primary"
+          onClick={() => {
+            setSelectedId(null);
+            setPanel("add");
+          }}
+        >
           {meta.actionLabel}
         </button>
       </div>
@@ -943,7 +1080,7 @@ export function SettingsPage() {
           value={clinicianKind}
           onChange={(v) => {
             setClinicianKind(v as "doctor" | "nutritionist");
-            setOpen("none");
+            closePanel();
           }}
           options={[
             { id: "doctor", label: "Doctors" },
@@ -952,21 +1089,72 @@ export function SettingsPage() {
         />
       ) : null}
 
-      {tab === "employees" && open === "add" ? <EmployeeForm onDone={() => setOpen("none")} /> : null}
-      {tab === "camps" && open === "add" ? <CampDataForm onDone={() => setOpen("none")} /> : null}
-      {tab === "partners" && open === "add" ? <PartnerForm onDone={() => setOpen("none")} /> : null}
-      {tab === "clinicians" && open === "add" ? <ClinicianForm kind={clinicianKind} onDone={() => setOpen("none")} /> : null}
+      {tab === "employees" && panel === "add" ? <EmployeeForm onDone={closePanel} /> : null}
+      {tab === "employees" && editingEmployee ? (
+        <EmployeeForm key={editingEmployee.id} initial={editingEmployee} onDone={closePanel} />
+      ) : null}
+      {tab === "camps" && panel === "add" ? <CampDataForm onDone={closePanel} /> : null}
+      {tab === "camps" && editingCamp ? (
+        <CampDataForm
+          key={editingCamp.id}
+          initial={{
+            id: editingCamp.id,
+            name: editingCamp.name,
+            date: editingCamp.date,
+            location: editingCamp.location,
+            city_id: editingCamp.city_id,
+            client_id: editingCamp.client_id,
+            start_time: editingCamp.start_time,
+            end_time: editingCamp.end_time,
+            channel: editingCamp.channel,
+            expected_attendees: editingCamp.expected_attendees,
+            budget: Number(editingCamp.budget || 0),
+            notes: editingCamp.notes,
+            status: editingCamp.status,
+            camp_type: editingCamp.camp_type,
+          }}
+          onDone={closePanel}
+        />
+      ) : null}
+      {tab === "partners" && panel === "add" ? <PartnerForm onDone={closePanel} /> : null}
+      {tab === "partners" && editingPartner ? (
+        <PartnerForm
+          key={String(editingPartner.id)}
+          initial={{
+            id: String(editingPartner.id),
+            name: String(editingPartner.name || ""),
+            gstin: (editingPartner.gstin as string | null) || null,
+            contact: (editingPartner.contact as string | null) || null,
+          }}
+          onDone={closePanel}
+        />
+      ) : null}
+      {tab === "clinicians" && panel === "add" ? <ClinicianForm kind={clinicianKind} onDone={closePanel} /> : null}
+      {tab === "clinicians" && editingClinician ? (
+        <ClinicianForm
+          key={String(editingClinician.id)}
+          kind={clinicianKind}
+          initial={{
+            id: String(editingClinician.id),
+            name: String(editingClinician.name || ""),
+            specialty: (editingClinician.specialty as string | null) || null,
+            typical_fee: Number(editingClinician.typical_fee || 0),
+            phone: (editingClinician.phone as string | null) || null,
+          }}
+          onDone={closePanel}
+        />
+      ) : null}
       {paying ? (
         <ClinicianPayoutForm
           clinicianId={String(paying.id)}
           typicalFee={Number(paying.typical_fee || 0)}
-          onDone={() => setOpen("none")}
+          onDone={closePanel}
         />
       ) : null}
 
       {tab === "employees" ? (
         <DataTable
-          rows={(employees?.items || []).map((e) => ({ ...e }))}
+          rows={[...employeeRows]}
           empty="No employees yet. Add your first employee."
           columns={[
             { key: "code", label: "Code" },
@@ -975,13 +1163,24 @@ export function SettingsPage() {
             { key: "designation", label: "Designation", render: (r) => String(r.designation || "—") },
             { key: "monthly_salary", label: "Salary", align: "right", render: (r) => inr(Number(r.monthly_salary)) },
             { key: "status", label: "Status" },
+            {
+              key: "id",
+              label: "",
+              align: "right",
+              render: (r) => (
+                <SettingsRowActions
+                  onEdit={() => openEdit(String(r.id))}
+                  onDelete={() => openDelete(String(r.id), String(r.name))}
+                />
+              ),
+            },
           ]}
         />
       ) : null}
 
       {tab === "camps" ? (
         <DataTable
-          rows={(camps?.items || []).map((c) => ({ ...c, id: c.camp_id }))}
+          rows={campRows}
           empty="No camps yet. Add your first camp."
           columns={[
             { key: "name", label: "Camp" },
@@ -991,13 +1190,24 @@ export function SettingsPage() {
             { key: "client", label: "Client", render: (r) => String(r.client || "—") },
             { key: "channel", label: "Channel" },
             { key: "status", label: "Status" },
+            {
+              key: "id",
+              label: "",
+              align: "right",
+              render: (r) => (
+                <SettingsRowActions
+                  onEdit={() => openEdit(String(r.id))}
+                  onDelete={() => openDelete(String(r.id), String(r.name))}
+                />
+              ),
+            },
           ]}
         />
       ) : null}
 
       {tab === "partners" ? (
         <DataTable
-          rows={partners?.items || []}
+          rows={partnerRows}
           empty="Add a diagnostic partner."
           columns={[
             { key: "name", label: "Partner" },
@@ -1006,6 +1216,18 @@ export function SettingsPage() {
             { key: "payout", label: "Payout", align: "right", render: (r) => inr(Number(r.payout)) },
             { key: "contribution", label: "Contribution", align: "right", render: (r) => inr(Number(r.contribution)) },
             { key: "margin", label: "Margin", align: "right", render: (r) => pct(Number(r.margin)) },
+            { key: "status", label: "Status", render: (r) => String(r.status || "—") },
+            {
+              key: "id",
+              label: "",
+              align: "right",
+              render: (r) => (
+                <SettingsRowActions
+                  onEdit={() => openEdit(String(r.id))}
+                  onDelete={() => openDelete(String(r.id), String(r.name))}
+                />
+              ),
+            },
           ]}
         />
       ) : null}
@@ -1019,17 +1241,39 @@ export function SettingsPage() {
             { key: "specialty", label: "Specialty" },
             { key: "typical_fee", label: "Typical fee", align: "right", render: (r) => inr(Number(r.typical_fee), false) },
             { key: "paid", label: "Paid YTD", align: "right", render: (r) => inr(Number(r.paid), false) },
+            { key: "status", label: "Status", render: (r) => String(r.status || "—") },
             {
               key: "id",
               label: "",
               align: "right",
               render: (r) => (
-                <button type="button" className="text-xs font-semibold text-primary" onClick={() => setOpen(String(r.id))}>
-                  Pay
-                </button>
+                <SettingsRowActions
+                  onPay={() => {
+                    setSelectedId(String(r.id));
+                    setPanel("pay");
+                  }}
+                  onEdit={() => openEdit(String(r.id))}
+                  onDelete={() => openDelete(String(r.id), String(r.name))}
+                />
               ),
             },
           ]}
+        />
+      ) : null}
+
+      {deleteTarget ? (
+        <ConfirmDeleteModal
+          title={meta.deleteTitle}
+          name={deleteTarget.name}
+          busy={deleteMut.isPending}
+          error={deleteMut.isError ? (deleteMut.error as Error).message : undefined}
+          onConfirm={() => deleteMut.mutate(deleteTarget.id)}
+          onClose={() => {
+            if (!deleteMut.isPending) {
+              deleteMut.reset();
+              setDeleteTarget(null);
+            }
+          }}
         />
       ) : null}
     </div>

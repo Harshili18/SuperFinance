@@ -81,13 +81,13 @@ def lookups(db: Session = Depends(get_db), user: User = Depends(current_user)):
     ]
     return {
         "cities": [{"id": x.id, "name": x.name} for x in db.scalars(select(City).where(City.org_id == org))],
-        "clients": [{"id": x.id, "name": x.name} for x in db.scalars(select(Client).where(Client.org_id == org))],
-        "packages": [{"id": x.id, "name": x.name, "selling_price": float(x.selling_price)} for x in db.scalars(select(Package).where(Package.org_id == org))],
-        "partners": [{"id": x.id, "name": x.name} for x in db.scalars(select(DiagnosticPartner).where(DiagnosticPartner.org_id == org))],
+        "clients": [{"id": x.id, "name": x.name} for x in db.scalars(select(Client).where(Client.org_id == org, Client.status == "active"))],
+        "packages": [{"id": x.id, "name": x.name, "selling_price": float(x.selling_price)} for x in db.scalars(select(Package).where(Package.org_id == org, Package.is_active.is_(True)))],
+        "partners": [{"id": x.id, "name": x.name} for x in db.scalars(select(DiagnosticPartner).where(DiagnosticPartner.org_id == org, DiagnosticPartner.status == "active"))],
         "vendors": [{"id": x.id, "name": x.name} for x in db.scalars(select(Vendor).where(Vendor.org_id == org))],
-        "employees": [{"id": x.id, "name": x.name} for x in db.scalars(select(Employee).where(Employee.org_id == org))],
-        "camps": [{"id": x.id, "name": x.name} for x in db.scalars(select(Camp).where(Camp.org_id == org))],
-        "clinicians": [{"id": x.id, "name": x.name, "kind": x.kind} for x in db.scalars(select(Clinician).where(Clinician.org_id == org))],
+        "employees": [{"id": x.id, "name": x.name} for x in db.scalars(select(Employee).where(Employee.org_id == org, Employee.status == "active"))],
+        "camps": [{"id": x.id, "name": x.name} for x in db.scalars(select(Camp).where(Camp.org_id == org, Camp.status != "cancelled"))],
+        "clinicians": [{"id": x.id, "name": x.name, "kind": x.kind} for x in db.scalars(select(Clinician).where(Clinician.org_id == org, Clinician.status == "active"))],
         "reimb_types": reimb_types,
         "expense_categories": expense_categories,
         "software_tools": software_tools,
@@ -126,7 +126,18 @@ def list_camps(db: Session = Depends(get_db), user: User = Depends(current_user)
         stmt = stmt.where(or_(func.lower(Camp.name).like(f"%{q.lower()}%"), func.lower(Camp.camp_number).like(f"%{q.lower()}%")))
     rows = db.scalars(stmt.order_by(Camp.camp_date.desc())).unique().all()
     pnls = {r["camp_id"]: r for r in camps_with_pnl(db, list(rows))}
-    return {"items": [{**pnls[c.id], "camp_number": c.camp_number, "location": c.location, "client": c.client.name if c.client else None, "city": c.city.name if c.city else None} for c in rows]}
+    return {"items": [{
+        **pnls[c.id],
+        "camp_number": c.camp_number,
+        "location": c.location,
+        "start_time": c.start_time,
+        "end_time": c.end_time,
+        "expected_attendees": c.expected_attendees,
+        "camp_type": c.camp_type,
+        "notes": c.notes,
+        "client": c.client.name if c.client else None,
+        "city": c.city.name if c.city else None,
+    } for c in rows]}
 
 
 @router.post("/camps")
@@ -158,6 +169,13 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
     pnl["city"] = db.get(City, camp.city_id).name if camp.city_id else None
     pnl["location"] = camp.location
     pnl["camp_number"] = camp.camp_number
+    pnl["start_time"] = camp.start_time
+    pnl["end_time"] = camp.end_time
+    pnl["expected_attendees"] = camp.expected_attendees
+    pnl["actual_attendees"] = camp.actual_attendees
+    pnl["camp_type"] = camp.camp_type
+    pnl["notes"] = camp.notes
+    pnl["budget"] = float(camp.budget or 0)
 
     names = {e.id: e.name for e in db.scalars(select(Employee).where(Employee.org_id == user.org_id))}
     claims = db.scalars(
@@ -232,6 +250,17 @@ def update_camp(camp_id: str, body: CampIn, db: Session = Depends(get_db), user:
         setattr(camp, k, v)
     db.commit()
     return camp_pnl(db, camp)
+
+
+@router.delete("/camps/{camp_id}")
+def delete_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(require("delete"))):
+    camp = db.get(Camp, camp_id)
+    if not camp or camp.org_id != user.org_id:
+        raise HTTPException(404, "Camp not found.")
+    camp.status = "cancelled"
+    audit(db, user.org_id, user.id, "camp.soft_delete", "camp", camp.id)
+    db.commit()
+    return {"ok": True, "id": camp.id, "status": camp.status}
 
 
 # ---- Packages ----
@@ -340,6 +369,7 @@ def list_partners(db: Session = Depends(get_db), user: User = Depends(current_us
         cost = direct_costs(db, f)
         out.append({
             "id": p.id, "name": p.name, "partner_type": p.partner_type, "gstin": p.gstin,
+            "contact": p.contact, "city_id": p.city_id, "bank_details": p.bank_details,
             "status": p.status, "payment_terms_days": p.payment_terms_days,
             "revenue": float(rev), "payout": float(cost), "contribution": float(rev - cost),
             "margin": float((rev - cost) / rev * 100) if rev else 0,
@@ -356,6 +386,28 @@ def create_partner(body: PartnerIn, db: Session = Depends(get_db), user: User = 
     return {"id": p.id, "name": p.name}
 
 
+@router.patch("/partners/{partner_id}")
+def update_partner(partner_id: str, body: PartnerIn, db: Session = Depends(get_db), user: User = Depends(require("edit"))):
+    p = db.get(DiagnosticPartner, partner_id)
+    if not p or p.org_id != user.org_id:
+        raise HTTPException(404, "Partner not found.")
+    for k, v in body.model_dump().items():
+        setattr(p, k, v)
+    db.commit()
+    return {"id": p.id, "name": p.name}
+
+
+@router.delete("/partners/{partner_id}")
+def delete_partner(partner_id: str, db: Session = Depends(get_db), user: User = Depends(require("delete"))):
+    p = db.get(DiagnosticPartner, partner_id)
+    if not p or p.org_id != user.org_id:
+        raise HTTPException(404, "Partner not found.")
+    p.status = "inactive"
+    audit(db, user.org_id, user.id, "partner.soft_delete", "partner", p.id)
+    db.commit()
+    return {"ok": True, "id": p.id, "status": p.status}
+
+
 @router.get("/partners/{partner_id}")
 def get_partner(partner_id: str, db: Session = Depends(get_db), user: User = Depends(current_user)):
     p = db.get(DiagnosticPartner, partner_id)
@@ -367,7 +419,9 @@ def get_partner(partner_id: str, db: Session = Depends(get_db), user: User = Dep
     rev = net_revenue(db, f)
     cost = direct_costs(db, f)
     return {
-        "id": p.id, "name": p.name, "gstin": p.gstin, "contact": p.contact,
+        "id": p.id, "name": p.name, "partner_type": p.partner_type, "gstin": p.gstin,
+        "contact": p.contact, "city_id": p.city_id, "bank_details": p.bank_details,
+        "payment_terms_days": p.payment_terms_days, "status": p.status,
         "revenue": float(rev), "payout": float(cost), "contribution": float(rev - cost),
         "margin": float((rev - cost) / rev * 100) if rev else 0,
         "prices": [
@@ -409,6 +463,30 @@ def create_clinician(body: ClinicianIn, db: Session = Depends(get_db), user: Use
     return {"id": c.id, "name": c.name, "kind": c.kind}
 
 
+@router.patch("/clinicians/{clinician_id}")
+def update_clinician(clinician_id: str, body: ClinicianIn, db: Session = Depends(get_db), user: User = Depends(require("edit"))):
+    c = db.get(Clinician, clinician_id)
+    if not c or c.org_id != user.org_id:
+        raise HTTPException(404, "Clinician not found.")
+    if body.kind not in {"doctor", "nutritionist"}:
+        raise HTTPException(400, "Kind must be doctor or nutritionist.")
+    for k, v in body.model_dump().items():
+        setattr(c, k, v)
+    db.commit()
+    return {"id": c.id, "name": c.name, "kind": c.kind}
+
+
+@router.delete("/clinicians/{clinician_id}")
+def delete_clinician(clinician_id: str, db: Session = Depends(get_db), user: User = Depends(require("delete"))):
+    c = db.get(Clinician, clinician_id)
+    if not c or c.org_id != user.org_id:
+        raise HTTPException(404, "Clinician not found.")
+    c.status = "inactive"
+    audit(db, user.org_id, user.id, "clinician.soft_delete", "clinician", c.id)
+    db.commit()
+    return {"ok": True, "id": c.id, "status": c.status}
+
+
 @router.post("/camps/{camp_id}/traveller")
 def add_camp_traveller(camp_id: str, body: CampTravellerIn, db: Session = Depends(get_db), user: User = Depends(require("create"))):
     camp = db.get(Camp, camp_id)
@@ -441,8 +519,19 @@ def add_camp_traveller(camp_id: str, body: CampTravellerIn, db: Session = Depend
 def list_employees(db: Session = Depends(get_db), user: User = Depends(require("view_ops_detail"))):
     rows = db.scalars(select(Employee).where(Employee.org_id == user.org_id)).all()
     return {"items": [
-        {"id": e.id, "code": e.employee_code, "name": e.name, "department": e.department,
-         "designation": e.designation, "monthly_salary": float(e.monthly_salary), "ctc": float(e.ctc), "status": e.status}
+        {
+            "id": e.id,
+            "code": e.employee_code,
+            "employee_code": e.employee_code,
+            "name": e.name,
+            "department": e.department,
+            "designation": e.designation,
+            "joining_date": e.joining_date.isoformat() if e.joining_date else None,
+            "monthly_salary": float(e.monthly_salary),
+            "ctc": float(e.ctc),
+            "city_id": e.city_id,
+            "status": e.status,
+        }
         for e in rows
     ]}
 
@@ -454,3 +543,25 @@ def create_employee(body: EmployeeIn, db: Session = Depends(get_db), user: User 
     db.commit()
     db.refresh(e)
     return {"id": e.id, "name": e.name}
+
+
+@router.patch("/employees/{employee_id}")
+def update_employee(employee_id: str, body: EmployeeIn, db: Session = Depends(get_db), user: User = Depends(require("edit"))):
+    e = db.get(Employee, employee_id)
+    if not e or e.org_id != user.org_id:
+        raise HTTPException(404, "Employee not found.")
+    for k, v in body.model_dump().items():
+        setattr(e, k, v)
+    db.commit()
+    return {"id": e.id, "name": e.name}
+
+
+@router.delete("/employees/{employee_id}")
+def delete_employee(employee_id: str, db: Session = Depends(get_db), user: User = Depends(require("delete"))):
+    e = db.get(Employee, employee_id)
+    if not e or e.org_id != user.org_id:
+        raise HTTPException(404, "Employee not found.")
+    e.status = "inactive"
+    audit(db, user.org_id, user.id, "employee.soft_delete", "employee", e.id)
+    db.commit()
+    return {"ok": True, "id": e.id, "status": e.status}
