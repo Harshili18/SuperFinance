@@ -4,7 +4,7 @@ import { ArrowRight, ArrowUpRight, ArrowDownRight } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api, type Kpi } from "../lib/api";
 import { toQuery, useFilters } from "../lib/filters";
-import { delta, inr, pct } from "../lib/format";
+import { delta, inr, monthLabel, pct } from "../lib/format";
 import { MoneyBars, MoneyLine, Panel } from "../components/Charts";
 import { PageHeader } from "../components/AppShell";
 
@@ -219,7 +219,7 @@ export function Overview() {
   if (error || !data) return <p className="text-sm text-negative">Could not load the dashboard. Is the API running?</p>;
 
   const monthly = data.charts.monthly_revenue.map((r, i) => ({
-    month: r.month,
+    month: monthLabel(r.month),
     revenue: r.amount,
     expense: data.charts.monthly_expense[i]?.amount || 0,
   }));
@@ -228,7 +228,7 @@ export function Overview() {
     <div className="space-y-4">
       <PageHeader
         title="Dashboard"
-        subtitle="Revenue, margin, EBITDA and cash from posted ledger activity."
+        subtitle="Revenue, margin, EBITDA and cash from posted ledger activity. Click any card to see where the number comes from."
       />
 
       <section className="relative overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
@@ -241,7 +241,7 @@ export function Overview() {
             <HeroMetric label="Gross profit" kpi={data.gross_profit} onClick={() => nav("/pnl")} />
           </div>
           <div className="lg:border-l lg:border-border/70 lg:px-5">
-            <HeroMetric label="Gross margin" kpi={data.gross_margin} format="pct" />
+            <HeroMetric label="Gross margin" kpi={data.gross_margin} format="pct" onClick={() => nav("/pnl")} />
           </div>
           <div className="lg:border-l lg:border-border/70 lg:pl-5">
             <HeroMetric label="EBITDA" kpi={data.ebitda} onClick={() => nav("/pnl")} />
@@ -294,23 +294,42 @@ export function Overview() {
             </button>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <PositionTile label="Cash" value={inr(data.cash_balance.value)} />
-            <PositionTile label="Receivables" value={inr(data.receivables.value)} onClick={() => nav("/invoices")} />
-            <PositionTile label="Payables" value={inr(data.payables.value)} onClick={() => nav("/expenses")} />
+            <PositionTile
+              label="Cash"
+              value={inr(data.cash_balance.value)}
+              title="Open P&L / cash view"
+              onClick={() => nav("/pnl")}
+            />
+            <PositionTile
+              label="Receivables"
+              value={inr(data.receivables.value)}
+              title="Open invoices & receivables"
+              onClick={() => nav("/invoices")}
+            />
+            <PositionTile
+              label="Payables"
+              value={inr(data.payables.value)}
+              title="Open expenses & payables"
+              onClick={() => nav("/expenses")}
+            />
             <PositionTile
               label="Operating expenses"
               value={inr(data.operating_expenses.value)}
+              title="Open expense breakdown"
               onClick={() => nav("/expenses")}
             />
             <PositionTile
               label="Burn / month"
               value={inr(data.burn_rate.value)}
-              title="Average gross monthly cash outflow (credits to cash/bank), not net burn"
+              title="Average gross monthly cash outflow — open P&L"
+              onClick={() => nav("/pnl")}
             />
             <PositionTile
               label="Runway"
               value={`${Number(data.runway_months ?? 0)} mo`}
               negative={(data.runway_months ?? 99) < 3}
+              title="Cash runway from burn — open P&L"
+              onClick={() => nav("/pnl")}
             />
           </div>
         </section>

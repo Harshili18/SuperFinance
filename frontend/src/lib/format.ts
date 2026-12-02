@@ -26,6 +26,15 @@ export function delta(n: number | null | undefined): string {
   return `${sign}${n.toFixed(1)}%`;
 }
 
+/** Format `YYYY-MM` (or ISO date) as short month label, e.g. Jan, Feb. */
+export function monthLabel(ym: string | null | undefined): string {
+  if (!ym) return "";
+  const parts = String(ym).slice(0, 7).split("-");
+  const monthNum = Number(parts[1]);
+  if (!monthNum || monthNum < 1 || monthNum > 12) return String(ym);
+  return ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][monthNum - 1];
+}
+
 /** Metric definition tooltips (PDF glossary). */
 export const METRIC_HELP: Record<string, string> = {
   "Gross profit": "Recognised revenue − direct costs",

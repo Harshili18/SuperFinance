@@ -79,7 +79,7 @@ export function Login() {
       <div className="pointer-events-none absolute -left-24 bottom-0 h-72 w-72 rounded-full bg-primary/5 blur-3xl" />
       <div className="relative w-full max-w-md rounded-3xl border border-border/80 bg-card p-[1.75rem] text-card-foreground shadow-soft">
         <Link to="/" className="inline-flex items-center gap-2">
-          <span className="flex size-8 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground">S</span>
+          <img src="/supershyft-logo.png" alt="Super Shyft" className="size-8 rounded-full object-cover" />
           <span className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">SuperFinance</span>
         </Link>
         <h1 className="mt-5 text-2xl font-bold tracking-tight">Welcome back</h1>

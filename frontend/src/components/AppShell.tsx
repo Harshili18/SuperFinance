@@ -7,12 +7,10 @@ import {
   LayoutDashboard,
   LogOut,
   Menu,
-  Moon,
   Receipt,
   Search,
   Settings,
   ShoppingBag,
-  Sun,
   Tent,
   TrendingUp,
   Wallet,
@@ -64,15 +62,9 @@ export function AppShell() {
   });
 
   useEffect(() => {
-    if (me?.theme === "dark") document.documentElement.classList.add("dark");
-    else document.documentElement.classList.remove("dark");
-  }, [me?.theme]);
-
-  async function toggleTheme() {
-    const next = document.documentElement.classList.contains("dark") ? "light" : "dark";
-    document.documentElement.classList.toggle("dark", next === "dark");
-    await api("/auth/theme", { method: "POST", body: JSON.stringify({ theme: next }) });
-  }
+    // Light mode only — ignore stored dark preference in the shell.
+    document.documentElement.classList.remove("dark");
+  }, [me]);
 
   const investor = me?.role === "investor";
 
@@ -84,9 +76,11 @@ export function AppShell() {
   const sidebarInner = (compact: boolean) => (
     <>
       <div className={`flex items-center gap-2.5 ${compact ? "justify-center px-2 py-5" : "px-4 py-5"}`}>
-        <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground shadow-xs">
-          S
-        </span>
+        <img
+          src="/supershyft-logo.png"
+          alt="Super Shyft"
+          className="size-9 shrink-0 rounded-full object-cover shadow-xs"
+        />
         {!compact ? (
           <span className="min-w-0 leading-tight">
             <span className="block truncate text-[15px] font-bold tracking-tight text-foreground">SuperFinance</span>
@@ -241,15 +235,6 @@ export function AppShell() {
           </div>
 
           <FilterBar />
-
-          <button
-            onClick={toggleTheme}
-            className="shrink-0 rounded-xl p-2 text-muted-foreground transition hover:bg-muted hover:text-foreground"
-            title="Theme"
-          >
-            <Sun size={15} className="hidden dark:block" />
-            <Moon size={15} className="dark:hidden" />
-          </button>
 
           <div className="hidden min-w-0 items-center gap-2.5 rounded-xl border border-border bg-background px-2.5 py-1.5 lg:flex">
             <span className="flex size-7 items-center justify-center rounded-full bg-primary/10 text-[11px] font-bold text-primary">

@@ -7,7 +7,7 @@ export function Landing() {
       <div className="pointer-events-none absolute inset-x-0 top-0 h-[420px] bg-[radial-gradient(ellipse_at_top,_rgba(15,107,76,0.14),_transparent_60%)]" />
       <header className="relative mx-auto flex max-w-6xl items-center justify-between px-6 py-6">
         <div className="flex items-center gap-2.5">
-          <span className="flex size-9 items-center justify-center rounded-full bg-primary text-sm font-bold text-primary-foreground">S</span>
+          <img src="/supershyft-logo.png" alt="Super Shyft" className="size-9 rounded-full object-cover" />
           <span className="text-sm font-bold tracking-tight">SuperFinance</span>
         </div>
         <Link to="/login" className="btn-primary">

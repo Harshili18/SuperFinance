@@ -344,11 +344,14 @@ def list_revenue(db: Session = Depends(get_db), user: User = Depends(current_use
 
 @router.get("/app-revenue")
 def app_revenue(db: Session = Depends(get_db), user: User = Depends(current_user)):
-    f = Filters(org_id=user.org_id, channel="app")
+    f_app = Filters(org_id=user.org_id, channel="app")
+    f_consult = Filters(org_id=user.org_id, channel="consultation")
     from app.services.finance import direct_costs, monthly_series
     from app.models import Transaction
-    rev = net_revenue(db, f)
-    cost = direct_costs(db, f)
+    rev = net_revenue(db, f_app)
+    rev_tests = rev  # app/package sales = diagnostic test packages
+    rev_consultations = net_revenue(db, f_consult)
+    cost = direct_costs(db, f_app)
     count = db.scalar(
         select(func.count()).select_from(Transaction).where(
             Transaction.org_id == user.org_id, Transaction.channel == "app",
@@ -362,7 +365,9 @@ def app_revenue(db: Session = Depends(get_db), user: User = Depends(current_user
         "cogs": float(cost),
         "contribution": float(rev - cost),
         "margin": float((rev - cost) / rev * 100) if rev else 0,
-        "monthly": monthly_series(db, f, ["revenue"]),
+        "revenue_tests": float(rev_tests),
+        "revenue_consultations": float(rev_consultations),
+        "monthly": monthly_series(db, f_app, ["revenue"]),
     }
 
 

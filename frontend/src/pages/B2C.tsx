@@ -1,6 +1,7 @@
+import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
-import { inr, pct } from "../lib/format";
+import { inr, monthLabel, pct } from "../lib/format";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/AppShell";
 import { KpiCard } from "../components/KpiCard";
@@ -13,6 +14,8 @@ type AppRev = {
   cogs: number;
   contribution: number;
   margin: number;
+  revenue_tests: number;
+  revenue_consultations: number;
   monthly: { month: string; amount: number }[];
 };
 
@@ -28,19 +31,25 @@ type Pkg = {
 export function B2C() {
   const { data } = useQuery({ queryKey: ["app-rev"], queryFn: () => api<AppRev>("/app-revenue") });
   const { data: pkgs } = useQuery({ queryKey: ["packages"], queryFn: () => api<{ items: Pkg[] }>("/packages") });
+  const monthly = useMemo(
+    () => (data?.monthly || []).map((r) => ({ ...r, month: monthLabel(r.month) })),
+    [data?.monthly],
+  );
   if (!data) return <p className="text-muted-foreground">Loading B2C…</p>;
   return (
     <div className="space-y-3">
       <PageHeader title="B2C" subtitle="App sales and packages. No clinical data is stored." />
-      <div className="grid gap-3 lg:grid-cols-[0.9fr_1.1fr]">
-        <div className="grid grid-cols-2 gap-2">
+      <div className="grid gap-3 lg:grid-cols-[0.95fr_1.05fr]">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <KpiCard label="App revenue" kpi={{ value: data.revenue }} />
           <KpiCard label="Orders" kpi={{ value: data.transactions }} format="number" />
           <KpiCard label="AOV" kpi={{ value: data.aov }} />
+          <KpiCard label="Revenue by tests" kpi={{ value: data.revenue_tests }} sub="App / package sales" />
+          <KpiCard label="Revenue by consultations" kpi={{ value: data.revenue_consultations }} sub="Consultation channel" />
           <KpiCard label="Contribution" kpi={{ value: data.contribution }} />
         </div>
         <Panel title="Monthly app revenue">
-          <MoneyLine data={data.monthly} height="sm" />
+          <MoneyLine data={monthly} height="sm" />
         </Panel>
       </div>
       <section>
