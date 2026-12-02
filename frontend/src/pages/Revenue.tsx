@@ -76,17 +76,19 @@ function normalizeChannel(ch: string | null | undefined): string {
   return "other";
 }
 
-/** Roll raw ledger channels into the display buckets used on this page. */
+const CHART_CHANNELS = ["b2b", "b2c", "consultation", "other"] as const;
+
+/** Roll raw ledger channels into the display buckets used on this page. Always includes Other. */
 function rollupChannels(rows: NamedAmt[]): { label: string; amount: number }[] {
-  const map = new Map<string, number>();
+  const map = new Map<string, number>(CHART_CHANNELS.map((id) => [id, 0]));
   for (const r of rows) {
-    if (r.amount <= 0) continue;
     const id = normalizeChannel(r.key);
-    map.set(id, (map.get(id) || 0) + r.amount);
+    map.set(id, (map.get(id) || 0) + Math.max(0, Number(r.amount) || 0));
   }
-  return Array.from(map.entries())
-    .map(([id, amount]) => ({ label: channelLabel(id), amount }))
-    .sort((a, b) => b.amount - a.amount);
+  return CHART_CHANNELS.map((id) => ({
+    label: channelLabel(id),
+    amount: map.get(id) || 0,
+  }));
 }
 
 function campDisplayName(raw: string): string {
@@ -268,8 +270,8 @@ export function Revenue() {
             <MoneyBars
               data={chart}
               height="fill"
-              showAllTicks={grain === "month"}
-              labelsInside={grain === "channel"}
+              showAllTicks
+              labelsInside={false}
             />
           </div>
         </Panel>

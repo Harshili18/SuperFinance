@@ -98,6 +98,35 @@ function InsideBarLabel(props: {
   );
 }
 
+function EndBarAmount(props: {
+  x?: string | number;
+  y?: string | number;
+  width?: string | number;
+  height?: string | number;
+  value?: string | number;
+}) {
+  const x = Number(props.x);
+  const y = Number(props.y);
+  const width = Number(props.width);
+  const height = Number(props.height);
+  const value = Number(props.value);
+  if (![x, y, width, height].every(Number.isFinite) || !Number.isFinite(value)) return null;
+  return (
+    <text
+      x={x + width + 8}
+      y={y + height / 2}
+      fill={TICK}
+      fontSize={11}
+      fontWeight={600}
+      textAnchor="start"
+      dominantBaseline="middle"
+      style={{ pointerEvents: "none" }}
+    >
+      {inr(value, false)}
+    </text>
+  );
+}
+
 export function MoneyBars({
   data,
   x = "label",
@@ -106,6 +135,8 @@ export function MoneyBars({
   className = "",
   showAllTicks = false,
   labelsInside = false,
+  layout = "vertical",
+  showEndAmounts = false,
 }: {
   data: object[];
   x?: string;
@@ -116,26 +147,72 @@ export function MoneyBars({
   showAllTicks?: boolean;
   /** Draw category names in white inside each bar (rotated); hide under-bar ticks. */
   labelsInside?: boolean;
+  /** `horizontal` = category on Y axis (better for few skewed channels). */
+  layout?: "vertical" | "horizontal";
+  /** Show ₹ amount at the end of each bar (horizontal layout). */
+  showEndAmounts?: boolean;
 }) {
   const sizeClass = height === "fill" ? "h-full min-h-44" : height === "sm" ? "h-44" : "h-52";
+  const horizontal = layout === "horizontal";
 
   return (
     <div className={`w-full min-w-0 ${sizeClass} ${className}`.trim()}>
       <ResponsiveContainer>
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: labelsInside ? 4 : 0 }}>
-          <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
-          <XAxis
-            dataKey={x}
-            interval={showAllTicks && !labelsInside ? 0 : "preserveStartEnd"}
-            tick={labelsInside ? false : { fontSize: 11, fill: TICK }}
-            height={labelsInside ? 8 : 30}
-            axisLine={false}
-            tickLine={false}
+        <BarChart
+          data={data}
+          layout={horizontal ? "vertical" : "horizontal"}
+          margin={{
+            top: 8,
+            right: horizontal ? (showEndAmounts ? 72 : 16) : 8,
+            left: horizontal ? 8 : 0,
+            bottom: labelsInside && !horizontal ? 4 : 0,
+          }}
+        >
+          <CartesianGrid strokeDasharray="3 3" stroke={GRID} horizontal={!horizontal} vertical={horizontal} />
+          {horizontal ? (
+            <>
+              <XAxis
+                type="number"
+                tick={{ fontSize: 11, fill: TICK }}
+                tickFormatter={(v) => inr(v)}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis
+                type="category"
+                dataKey={x}
+                width={92}
+                tick={{ fontSize: 11, fill: TICK }}
+                axisLine={false}
+                tickLine={false}
+              />
+            </>
+          ) : (
+            <>
+              <XAxis
+                dataKey={x}
+                interval={showAllTicks && !labelsInside ? 0 : "preserveStartEnd"}
+                tick={labelsInside ? false : { fontSize: 11, fill: TICK }}
+                height={labelsInside ? 8 : 30}
+                axisLine={false}
+                tickLine={false}
+              />
+              <YAxis tick={{ fontSize: 11, fill: TICK }} tickFormatter={(v) => inr(v)} axisLine={false} tickLine={false} width={56} />
+            </>
+          )}
+          <Tooltip
+            contentStyle={tipStyle}
+            formatter={(v: number) => inr(v, false)}
+            cursor={{ fill: "rgba(15, 107, 76, 0.06)" }}
           />
-          <YAxis tick={{ fontSize: 11, fill: TICK }} tickFormatter={(v) => inr(v)} axisLine={false} tickLine={false} width={56} />
-          <Tooltip contentStyle={tipStyle} formatter={(v: number) => inr(v, false)} />
-          <Bar dataKey={y} fill={PRIMARY} radius={[8, 8, 4, 4]} maxBarSize={labelsInside ? 44 : 36}>
-            {labelsInside ? <LabelList dataKey={x} content={InsideBarLabel} /> : null}
+          <Bar
+            dataKey={y}
+            fill={PRIMARY}
+            radius={horizontal ? [0, 8, 8, 0] : [8, 8, 4, 4]}
+            maxBarSize={horizontal ? 28 : labelsInside ? 44 : 36}
+          >
+            {labelsInside && !horizontal ? <LabelList dataKey={x} content={InsideBarLabel} /> : null}
+            {showEndAmounts && horizontal ? <LabelList dataKey={y} content={EndBarAmount} /> : null}
           </Bar>
         </BarChart>
       </ResponsiveContainer>
