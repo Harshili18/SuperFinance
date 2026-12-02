@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, apiUrl } from "../lib/api";
 import { inrExact } from "../lib/format";
@@ -11,6 +12,27 @@ import {
   toOptions,
   useLookups,
 } from "./FormKit";
+
+type InvoiceLine = {
+  id: string;
+  description: string;
+  package_id?: string | null;
+  quantity: string;
+  rate: string;
+  gst_rate: string;
+};
+
+function newInvoiceLine(partial?: Partial<InvoiceLine>): InvoiceLine {
+  return {
+    id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    description: "Health camp packages",
+    package_id: null,
+    quantity: "1",
+    rate: "",
+    gst_rate: "18",
+    ...partial,
+  };
+}
 
 export type ExpenseSeed = {
   date?: string;
@@ -348,18 +370,45 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
   const [camp, setCamp] = useState("");
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [due, setDue] = useState(new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10));
-  const [desc, setDesc] = useState("Health camp packages");
-  const [qty, setQty] = useState("1");
-  const [rate, setRate] = useState("");
+  const [reference, setReference] = useState("");
+  const [lines, setLines] = useState<InvoiceLine[]>([newInvoiceLine()]);
+  const [quickPackage, setQuickPackage] = useState("");
+  const [quickQty, setQuickQty] = useState("1");
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [addClientOpen, setAddClientOpen] = useState(false);
+  const [addItemOpen, setAddItemOpen] = useState(false);
   const [sendAfter, setSendAfter] = useState<{ id: string; number?: string; client?: string; total?: number } | null>(null);
+
   const clientName = lu?.clients.find((c) => c.id === client)?.name || "Client";
   const campName = lu?.camps.find((c) => c.id === camp)?.name;
-  const qtyN = Number(qty) || 0;
-  const rateN = Number(rate) || 0;
-  const subtotal = qtyN * rateN;
-  const tax = Math.round(subtotal * 0.18 * 100) / 100;
-  const total = Math.round((subtotal + tax) * 100) / 100;
+  const packages = lu?.packages || [];
+
+  const computed = useMemo(() => {
+    let subtotal = 0;
+    let tax = 0;
+    const rows = lines.map((line) => {
+      const qty = Number(line.quantity) || 0;
+      const rate = Number(line.rate) || 0;
+      const gst = Number(line.gst_rate) || 0;
+      const amount = Math.round(qty * rate * 100) / 100;
+      const lineTax = Math.round(amount * gst / 100 * 100) / 100;
+      subtotal += amount;
+      tax += lineTax;
+      return { ...line, qty, rate, gst, amount, lineTax, total: amount + lineTax };
+    });
+    return {
+      rows,
+      subtotal: Math.round(subtotal * 100) / 100,
+      tax: Math.round(tax * 100) / 100,
+      total: Math.round((subtotal + tax) * 100) / 100,
+    };
+  }, [lines]);
+
+  const canSave =
+    Boolean(client) &&
+    computed.rows.length > 0 &&
+    computed.rows.every((r) => r.description.trim() && r.qty > 0 && r.rate > 0);
+
   const mut = useMutation({
     mutationFn: () =>
       api<{ id: string; number: string; status: string; total: number }>("/invoices", {
@@ -369,7 +418,14 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
           camp_id: camp || null,
           invoice_date: date,
           due_date: due,
-          items: [{ description: desc, quantity: Number(qty), rate: Number(rate), gst_rate: 18 }],
+          notes: reference || null,
+          items: computed.rows.map((r) => ({
+            description: r.description.trim(),
+            package_id: r.package_id || null,
+            quantity: r.qty,
+            rate: r.rate,
+            gst_rate: r.gst,
+          })),
         }),
       }),
     onSuccess: (created) => {
@@ -382,69 +438,310 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
       });
     },
   });
+
+  function updateLine(id: string, patch: Partial<InvoiceLine>) {
+    setLines((prev) => prev.map((l) => (l.id === id ? { ...l, ...patch } : l)));
+  }
+
+  function removeLine(id: string) {
+    setLines((prev) => (prev.length <= 1 ? prev : prev.filter((l) => l.id !== id)));
+  }
+
+  function addPackageToBill() {
+    const pkg = packages.find((p) => p.id === quickPackage);
+    if (!pkg) return;
+    const added = newInvoiceLine({
+      description: pkg.name,
+      package_id: pkg.id,
+      quantity: quickQty || "1",
+      rate: String(pkg.selling_price ?? ""),
+      gst_rate: "18",
+    });
+    setLines((prev) => {
+      const hasReal = prev.some((l) => l.description.trim() && Number(l.rate) > 0);
+      return hasReal ? [...prev, added] : [added];
+    });
+    setQuickPackage("");
+    setQuickQty("1");
+  }
+
   return (
     <>
-      <PanelForm
-        title="Create invoice"
-        submit="Save draft"
-        busy={mut.isPending}
-        onSubmit={(e) => { e.preventDefault(); mut.mutate(); }}
-        fieldsClassName="grid gap-3"
-        extraActions={
-          <button
-            type="button"
-            className="btn-secondary"
-            onClick={() => setPreviewOpen(true)}
-            disabled={!client || !rate}
-          >
-            Preview
-          </button>
-        }
+      <form
+        className="surface-card mb-3 overflow-hidden"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (canSave) mut.mutate();
+        }}
       >
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-          <Field label="Client">
-            <CreatableSelect
-              value={client}
-              onChange={setClient}
-              options={toOptions(lu?.clients)}
-              emptyOption="Select client"
-              allowCreate={false}
-              placeholder="Type client…"
-              required
-            />
-          </Field>
-          <Field label="Camp">
-            <CreatableSelect
-              value={camp}
-              onChange={setCamp}
-              options={toOptions(lu?.camps)}
-              emptyOption="—"
-              allowCreate={false}
-              placeholder="Type camp…"
-            />
-          </Field>
-          <Field label="Rate (₹)"><input className={inputClass} type="number" min="1" value={rate} onChange={(e) => setRate(e.target.value)} required /></Field>
-          <Field label="Qty"><input className={inputClass} type="number" min="1" value={qty} onChange={(e) => setQty(e.target.value)} /></Field>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-3.5 py-3 md:px-4">
+          <div>
+            <div className="text-sm font-semibold tracking-tight">Create invoice</div>
+            <div className="text-xs text-muted-foreground">Bill a client for camp packages or services</div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {onDone ? (
+              <button type="button" className="btn-ghost" onClick={onDone}>Cancel</button>
+            ) : null}
+            <button
+              type="button"
+              className="btn-secondary"
+              onClick={() => setPreviewOpen(true)}
+              disabled={!canSave}
+            >
+              Preview
+            </button>
+            <button type="submit" className="btn-primary" disabled={mut.isPending || !canSave}>
+              {mut.isPending ? "Saving…" : "Save as draft"}
+            </button>
+          </div>
         </div>
-        <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
-          <Field label="Invoice date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
-          <Field label="Due date"><input className={inputClass} type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
-          <Field label="Line description"><input className={inputClass} value={desc} onChange={(e) => setDesc(e.target.value)} /></Field>
+
+        <div className="grid gap-0 md:grid-cols-2">
+          <section className="space-y-3 border-b border-border p-3.5 md:border-b-0 md:border-r md:p-4">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Customer details</h3>
+              <button
+                type="button"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                onClick={() => setAddClientOpen(true)}
+              >
+                <Plus className="size-3.5" /> Add new client
+              </button>
+            </div>
+            <Field label="Select client">
+              <CreatableSelect
+                value={client}
+                onChange={setClient}
+                options={toOptions(lu?.clients)}
+                emptyOption="Select client"
+                allowCreate={false}
+                placeholder="Search clients…"
+                required
+              />
+            </Field>
+            {client ? (
+              <div className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/40 px-3 py-1 text-xs font-medium">
+                {clientName}
+                <button
+                  type="button"
+                  className="rounded-full p-0.5 text-muted-foreground hover:bg-card hover:text-foreground"
+                  aria-label="Clear client"
+                  onClick={() => setClient("")}
+                >
+                  <X className="size-3.5" />
+                </button>
+              </div>
+            ) : null}
+            <Field label="Camp (optional)">
+              <CreatableSelect
+                value={camp}
+                onChange={setCamp}
+                options={toOptions(lu?.camps)}
+                emptyOption="—"
+                allowCreate={false}
+                placeholder="Link a camp…"
+              />
+            </Field>
+          </section>
+
+          <section className="space-y-3 border-b border-border p-3.5 md:p-4">
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Other details</h3>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Invoice date">
+                <input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+              </Field>
+              <Field label="Due date">
+                <input className={inputClass} type="date" value={due} onChange={(e) => setDue(e.target.value)} required />
+              </Field>
+            </div>
+            <Field label="Reference">
+              <input
+                className={inputClass}
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+                placeholder="PO number, E-way bill, salesperson…"
+              />
+            </Field>
+          </section>
         </div>
-        {mut.isError ? <p className="text-sm text-sf-accent">{(mut.error as Error).message}</p> : null}
-      </PanelForm>
+
+        <section className="border-t border-border bg-surface-soft/40 p-3.5 md:p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Products & services</h3>
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+              onClick={() => setAddItemOpen(true)}
+            >
+              <Plus className="size-3.5" /> Add new item
+            </button>
+          </div>
+
+          <div className="mb-3 flex flex-col gap-2 rounded-xl border border-border bg-card p-2.5 sm:flex-row sm:items-end">
+            <div className="min-w-0 flex-1">
+              <Field label="Package / product">
+                <CreatableSelect
+                  value={quickPackage}
+                  onChange={setQuickPackage}
+                  options={toOptions(packages)}
+                  emptyOption="Search packages…"
+                  allowCreate={false}
+                  placeholder="Search packages…"
+                />
+              </Field>
+            </div>
+            <div className="w-full sm:w-24">
+              <Field label="Qty">
+                <input className={inputClass} type="number" min="1" value={quickQty} onChange={(e) => setQuickQty(e.target.value)} />
+              </Field>
+            </div>
+            <button
+              type="button"
+              className="btn-primary h-10 shrink-0"
+              disabled={!quickPackage}
+              onClick={addPackageToBill}
+            >
+              + Add to bill
+            </button>
+          </div>
+
+          <div className="overflow-x-auto rounded-xl border border-border bg-card">
+            <table className="w-full min-w-[720px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-border bg-surface-soft/80 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                  <th className="px-3 py-2.5">Item</th>
+                  <th className="w-24 px-3 py-2.5 text-right">Qty</th>
+                  <th className="w-32 px-3 py-2.5 text-right">Rate (₹)</th>
+                  <th className="w-24 px-3 py-2.5 text-right">GST %</th>
+                  <th className="w-32 px-3 py-2.5 text-right">Amount</th>
+                  <th className="w-12 px-2 py-2.5" />
+                </tr>
+              </thead>
+              <tbody>
+                {computed.rows.map((row) => (
+                  <tr key={row.id} className="border-b border-border/60 last:border-0">
+                    <td className="px-3 py-2">
+                      <input
+                        className={inputClass}
+                        value={row.description}
+                        onChange={(e) => updateLine(row.id, { description: e.target.value, package_id: null })}
+                        placeholder="Description"
+                        required
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        className={`${inputClass} text-right`}
+                        type="number"
+                        min="1"
+                        value={row.quantity}
+                        onChange={(e) => updateLine(row.id, { quantity: e.target.value })}
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        className={`${inputClass} text-right`}
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={row.rate}
+                        onChange={(e) => updateLine(row.id, { rate: e.target.value })}
+                        required
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        className={`${inputClass} text-right`}
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={row.gst_rate}
+                        onChange={(e) => updateLine(row.id, { gst_rate: e.target.value })}
+                      />
+                    </td>
+                    <td className="px-3 py-2 text-right tabular-nums font-medium">{inrExact(row.amount)}</td>
+                    <td className="px-2 py-2">
+                      <button
+                        type="button"
+                        className="inline-flex size-8 items-center justify-center rounded-md text-muted-foreground hover:bg-muted hover:text-sf-accent disabled:opacity-40"
+                        title="Remove item"
+                        aria-label="Remove item"
+                        disabled={lines.length <= 1}
+                        onClick={() => removeLine(row.id)}
+                      >
+                        <Trash2 className="size-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <div className="flex flex-col gap-3 border-t border-border px-3.5 py-3 md:flex-row md:items-center md:justify-between md:px-4">
+          <div className="space-y-1 text-sm">
+            <div className="flex justify-between gap-8 text-muted-foreground sm:justify-start sm:gap-10">
+              <span>Subtotal <span className="ml-2 tabular-nums text-foreground">{inrExact(computed.subtotal)}</span></span>
+              <span>GST <span className="ml-2 tabular-nums text-foreground">{inrExact(computed.tax)}</span></span>
+            </div>
+            <div className="text-base font-semibold tracking-tight">
+              Total <span className="ml-2 tabular-nums text-primary">{inrExact(computed.total)}</span>
+            </div>
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn-secondary" onClick={() => setPreviewOpen(true)} disabled={!canSave}>
+              Preview / print
+            </button>
+            <button type="submit" className="btn-primary" disabled={mut.isPending || !canSave}>
+              {mut.isPending ? "Saving…" : "Save as draft"}
+            </button>
+          </div>
+        </div>
+        {mut.isError ? <p className="px-4 pb-3 text-sm text-sf-accent">{(mut.error as Error).message}</p> : null}
+      </form>
+
+      {addClientOpen ? (
+        <QuickAddClientModal
+          onClose={() => setAddClientOpen(false)}
+          onCreated={(id) => {
+            setClient(id);
+            setAddClientOpen(false);
+            qc.invalidateQueries({ queryKey: ["lookups"] });
+          }}
+        />
+      ) : null}
+
+      {addItemOpen ? (
+        <QuickAddItemModal
+          onClose={() => setAddItemOpen(false)}
+          onAdd={(item) => {
+            setLines((prev) => {
+              const cleaned = prev.filter((l) => l.description.trim() && Number(l.rate) > 0);
+              return [...cleaned, newInvoiceLine(item)];
+            });
+            setAddItemOpen(false);
+          }}
+        />
+      ) : null}
+
       {previewOpen ? (
         <InvoicePreviewModal
           clientName={clientName}
           campName={campName}
           date={date}
           due={due}
-          desc={desc}
-          qty={qtyN}
-          rate={rateN}
-          subtotal={subtotal}
-          tax={tax}
-          total={total}
+          reference={reference}
+          rows={computed.rows.map((r) => ({
+            description: r.description,
+            qty: r.qty,
+            rate: r.rate,
+            amount: r.amount,
+          }))}
+          subtotal={computed.subtotal}
+          tax={computed.tax}
+          total={computed.total}
           onClose={() => setPreviewOpen(false)}
         />
       ) : null}
@@ -465,14 +762,136 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
   );
 }
 
+function QuickAddClientModal({
+  onClose,
+  onCreated,
+}: {
+  onClose: () => void;
+  onCreated: (id: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [gstin, setGstin] = useState("");
+  const [billing, setBilling] = useState("");
+  const mut = useMutation({
+    mutationFn: () =>
+      api<{ id: string; name: string }>("/clients", {
+        method: "POST",
+        body: JSON.stringify({
+          name: name.trim(),
+          gstin: gstin.trim() || null,
+          billing_address: billing.trim() || null,
+        }),
+      }),
+    onSuccess: (created) => onCreated(created.id),
+  });
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-2xl bg-white p-4 shadow-xl md:p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <div className="text-sm font-semibold">Add client</div>
+            <div className="text-xs text-muted-foreground">Create a client and select them on this invoice</div>
+          </div>
+          <button type="button" className="btn-ghost px-2" onClick={onClose} aria-label="Close"><X className="size-4" /></button>
+        </div>
+        <div className="grid gap-3">
+          <Field label="Name *">
+            <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required placeholder="Company or contact name" />
+          </Field>
+          <Field label="GSTIN">
+            <input className={inputClass} value={gstin} onChange={(e) => setGstin(e.target.value)} placeholder="Optional" />
+          </Field>
+          <Field label="Billing address">
+            <textarea className={`${inputClass} min-h-[72px]`} value={billing} onChange={(e) => setBilling(e.target.value)} placeholder="Optional" />
+          </Field>
+          {mut.isError ? <p className="text-sm text-sf-accent">{(mut.error as Error).message}</p> : null}
+        </div>
+        <div className="mt-5 flex gap-2">
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={mut.isPending || !name.trim()}
+            onClick={() => mut.mutate()}
+          >
+            {mut.isPending ? "Saving…" : "Save"}
+          </button>
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function QuickAddItemModal({
+  onClose,
+  onAdd,
+}: {
+  onClose: () => void;
+  onAdd: (item: Partial<InvoiceLine>) => void;
+}) {
+  const [description, setDescription] = useState("");
+  const [quantity, setQuantity] = useState("1");
+  const [rate, setRate] = useState("");
+  const [gst, setGst] = useState("18");
+  const amount = (Number(quantity) || 0) * (Number(rate) || 0);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div className="w-full max-w-md rounded-2xl bg-white p-4 shadow-xl md:p-5" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <div>
+            <div className="text-sm font-semibold">Add item</div>
+            <div className="text-xs text-muted-foreground">Custom line item for this invoice</div>
+          </div>
+          <button type="button" className="btn-ghost px-2" onClick={onClose} aria-label="Close"><X className="size-4" /></button>
+        </div>
+        <div className="grid gap-3">
+          <Field label="Item name *">
+            <input className={inputClass} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Health camp package" />
+          </Field>
+          <div className="grid grid-cols-3 gap-3">
+            <Field label="Qty">
+              <input className={inputClass} type="number" min="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
+            </Field>
+            <Field label="Rate (₹)">
+              <input className={inputClass} type="number" min="0" step="0.01" value={rate} onChange={(e) => setRate(e.target.value)} />
+            </Field>
+            <Field label="GST %">
+              <input className={inputClass} type="number" min="0" step="0.01" value={gst} onChange={(e) => setGst(e.target.value)} />
+            </Field>
+          </div>
+          <p className="text-xs text-muted-foreground">Amount <span className="font-medium text-foreground tabular-nums">{inrExact(amount)}</span></p>
+        </div>
+        <div className="mt-5 flex gap-2">
+          <button
+            type="button"
+            className="btn-primary"
+            disabled={!description.trim() || !(Number(rate) > 0)}
+            onClick={() =>
+              onAdd({
+                description: description.trim(),
+                quantity,
+                rate,
+                gst_rate: gst,
+                package_id: null,
+              })
+            }
+          >
+            Add item
+          </button>
+          <button type="button" className="btn-ghost" onClick={onClose}>Cancel</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function InvoicePreviewModal({
   clientName,
   campName,
   date,
   due,
-  desc,
-  qty,
-  rate,
+  reference,
+  rows,
   subtotal,
   tax,
   total,
@@ -482,9 +901,8 @@ function InvoicePreviewModal({
   campName?: string;
   date: string;
   due: string;
-  desc: string;
-  qty: number;
-  rate: number;
+  reference?: string;
+  rows: { description: string; qty: number; rate: number; amount: number }[];
   subtotal: number;
   tax: number;
   total: number;
@@ -518,6 +936,7 @@ function InvoicePreviewModal({
                   <div className="text-xs text-muted-foreground">Bill to</div>
                   <div className="font-semibold text-[#063533]">{clientName}</div>
                   {campName ? <div className="text-xs text-muted-foreground">Camp · {campName}</div> : null}
+                  {reference ? <div className="text-xs text-muted-foreground">Ref · {reference}</div> : null}
                 </div>
                 <div className="text-right text-xs text-muted-foreground">
                   <div>Draft preview</div>
@@ -532,16 +951,18 @@ function InvoicePreviewModal({
                   <div className="col-span-2 text-right">Rate</div>
                   <div className="col-span-2 text-right">Amount</div>
                 </div>
-                <div className="grid grid-cols-12 gap-2 border-t border-[#E4E7E7] py-2 text-sm">
-                  <div className="col-span-6">{desc || "—"}</div>
-                  <div className="col-span-2 text-right tabular-nums">{qty || 0}</div>
-                  <div className="col-span-2 text-right tabular-nums">{inrExact(rate)}</div>
-                  <div className="col-span-2 text-right tabular-nums">{inrExact(subtotal)}</div>
-                </div>
+                {rows.map((r, i) => (
+                  <div key={i} className="grid grid-cols-12 gap-2 border-t border-[#E4E7E7] py-2 text-sm">
+                    <div className="col-span-6">{r.description || "—"}</div>
+                    <div className="col-span-2 text-right tabular-nums">{r.qty || 0}</div>
+                    <div className="col-span-2 text-right tabular-nums">{inrExact(r.rate)}</div>
+                    <div className="col-span-2 text-right tabular-nums">{inrExact(r.amount)}</div>
+                  </div>
+                ))}
               </div>
               <div className="ml-auto w-full max-w-[220px] space-y-1 text-sm">
                 <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span className="tabular-nums">{inrExact(subtotal)}</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">GST 18%</span><span className="tabular-nums">{inrExact(tax)}</span></div>
+                <div className="flex justify-between"><span className="text-muted-foreground">GST</span><span className="tabular-nums">{inrExact(tax)}</span></div>
                 <div className="flex justify-between border-t border-[#E4E7E7] pt-2 font-semibold text-[#063533]">
                   <span>Total</span><span className="tabular-nums">{inrExact(total)}</span>
                 </div>
