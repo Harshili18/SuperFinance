@@ -6,7 +6,7 @@ import { inr, pct } from "../lib/format";
 import { PageHeader } from "../components/AppShell";
 import { DataTable } from "../components/DataTable";
 import { KpiCard } from "../components/KpiCard";
-import { CampTravellerForm, ExpenseForm, RevenueForm, UploadBox } from "../components/MoneyForms";
+import { CampTravellerForm, ExpenseForm, RevenueForm } from "../components/MoneyForms";
 import { Chips, Pill, Section } from "../components/FormKit";
 
 type Claim = {
@@ -115,18 +115,14 @@ export function CampDetail() {
         </div>
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
         <KpiCard label="Revenue" kpi={{ value: data.revenue }} />
         <KpiCard label="Direct cost" kpi={{ value: data.direct_cost }} />
-        <KpiCard label="Allocated" kpi={{ value: data.allocated_cost }} sub="Not double-counted in company OpEx" />
         <KpiCard label="Profit" kpi={{ value: data.net_profit }} />
         <KpiCard label="ROI" kpi={{ value: data.roi }} format="pct" sub="Profit ÷ investment" />
-      </div>
-      <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
         <KpiCard label="Invoice amount" kpi={{ value: Number((data as Detail & { invoice_amount?: number }).invoice_amount || 0) }} />
         <KpiCard label="Collected" kpi={{ value: Number((data as Detail & { amount_collected?: number }).amount_collected || 0) }} />
         <KpiCard label="Outstanding" kpi={{ value: Number((data as Detail & { outstanding_receivable?: number }).outstanding_receivable || 0) }} />
-        <KpiCard label="Expected revenue" kpi={{ value: Number((data as Detail & { expected_revenue?: number }).expected_revenue || 0) }} />
       </div>
       {(data as Detail & { flags?: string[] }).flags?.length ? (
         <p className="text-xs text-warning">
@@ -144,12 +140,10 @@ export function CampDetail() {
           { id: "packages", label: "Package sales" },
           { id: "partners", label: "Diagnostic costs" },
           { id: "staff", label: "Staff & reimbursements" },
-          { id: "profit", label: "Profitability" },
-          { id: "docs", label: "Documents" },
         ]}
       />
 
-      {tab === "overview" || tab === "profit" ? (
+      {tab === "overview" ? (
         <Section title="Analysis" hint={`Contribution ${inr(data.contribution ?? data.revenue - data.direct_cost)} · Profit ${pct(data.margin)} · ROI ${pct(data.roi)}`}>
           <ul className="space-y-1 text-sm">
             {(data.analysis || [
@@ -276,11 +270,6 @@ export function CampDetail() {
         </Section>
       ) : null}
 
-      {tab === "docs" && id ? (
-        <Section title="Documents">
-          <UploadBox entityType="camp" entityId={id} />
-        </Section>
-      ) : null}
     </div>
   );
 }
