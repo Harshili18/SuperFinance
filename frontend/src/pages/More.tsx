@@ -12,14 +12,13 @@ import {
 import { api, apiUrl } from "../lib/api";
 import { toQuery, useFilters } from "../lib/filters";
 import { inr, pct } from "../lib/format";
-import { openInvoiceMailDraft } from "../lib/invoiceMail";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/AppShell";
 import { KpiCard } from "../components/KpiCard";
 import { MoneyLine, MoneyPie, Panel } from "../components/Charts";
 import type { Kpi } from "../lib/api";
 import { Chips, Pill, downloadExport } from "../components/FormKit";
-import { CampDataForm, ClinicianForm, ClinicianPayoutForm, EmployeeForm, ExpenseForm, InvoiceForm, MonthlyClaimForm, PartnerForm, PaymentForm, UploadBox } from "../components/MoneyForms";
+import { CampDataForm, ClinicianForm, ClinicianPayoutForm, EmployeeForm, ExpenseForm, InvoiceForm, MonthlyClaimForm, PartnerForm, PaymentForm, SendInvoiceModal, UploadBox } from "../components/MoneyForms";
 import { Profitability } from "./Profitability";
 
 type MoneyRow = {
@@ -184,28 +183,8 @@ function CsvImport() {
 export function Invoices() {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
-  const [sendingId, setSendingId] = useState<string | null>(null);
-  const [sendError, setSendError] = useState<string | null>(null);
+  const [sendTarget, setSendTarget] = useState<{ id: string; number?: string; client?: string; total?: number } | null>(null);
   const { data } = useQuery({ queryKey: ["invoices"], queryFn: () => api<{ items: Record<string, unknown>[] }>("/invoices") });
-
-  async function handleSend(r: Record<string, unknown>) {
-    setSendError(null);
-    setSendingId(String(r.id));
-    try {
-      await openInvoiceMailDraft({
-        id: String(r.id),
-        number: String(r.number || ""),
-        client: String(r.client || ""),
-        markSent: true,
-      });
-      await qc.invalidateQueries({ queryKey: ["invoices"] });
-    } catch (err) {
-      setSendError(err instanceof Error ? err.message : "Could not open mail draft.");
-    } finally {
-      setSendingId(null);
-    }
-  }
-
   return (
     <div className="space-y-3">
       <PageHeader
@@ -219,7 +198,13 @@ export function Invoices() {
         }
       />
       {open ? <InvoiceForm onDone={() => setOpen(false)} /> : null}
-      {sendError ? <p className="text-sm text-sf-accent">{sendError}</p> : null}
+      {sendTarget ? (
+        <SendInvoiceModal
+          invoice={sendTarget}
+          onClose={() => setSendTarget(null)}
+          onSent={() => qc.invalidateQueries({ queryKey: ["invoices"] })}
+        />
+      ) : null}
       <DataTable
         rows={data?.items || []}
         empty="No invoices yet."
@@ -240,11 +225,17 @@ export function Invoices() {
                 {r.status === "draft" ? (
                   <button
                     type="button"
-                    className="inline-flex size-8 items-center justify-center rounded-md text-primary hover:bg-muted disabled:opacity-50"
-                    title="Send — open mail draft with PDF"
+                    className="inline-flex size-8 items-center justify-center rounded-md text-primary hover:bg-muted"
+                    title="Send"
                     aria-label="Send invoice"
-                    disabled={sendingId === String(r.id)}
-                    onClick={() => handleSend(r)}
+                    onClick={() =>
+                      setSendTarget({
+                        id: String(r.id),
+                        number: String(r.number || ""),
+                        client: String(r.client || ""),
+                        total: Number(r.total),
+                      })
+                    }
                   >
                     <Mail className="size-4" />
                   </button>

@@ -130,7 +130,7 @@ class InvoiceIn(BaseModel):
 
 
 class InvoiceSendIn(BaseModel):
-    channel: str = "email"  # email | whatsapp | sms | print | mailto
+    channel: str = "email"  # email | whatsapp | sms | print
     recipient_name: str | None = None
     recipient_email: str | None = None
     recipient_phone: str | None = None

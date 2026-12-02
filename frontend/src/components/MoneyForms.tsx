@@ -1,7 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api, apiUrl } from "../lib/api";
-import { openInvoiceMailDraft } from "../lib/invoiceMail";
 import { inrExact } from "../lib/format";
 import {
   CreatableSelect,
@@ -574,30 +573,23 @@ export function SendInvoiceModal({
 }) {
   const [channel, setChannel] = useState<(typeof SEND_CHANNELS)[number]["id"]>("email");
   const [name, setName] = useState(invoice.client || "");
+  const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [message, setMessage] = useState(`Please find invoice ${invoice.number || ""} attached.`);
+  const needsEmail = channel === "email";
   const needsPhone = channel === "whatsapp" || channel === "sms";
   const mut = useMutation({
-    mutationFn: async () => {
-      if (channel === "email") {
-        await openInvoiceMailDraft({
-          id: invoice.id,
-          number: invoice.number,
-          client: name || invoice.client,
-          markSent: true,
-        });
-        return;
-      }
-      await api(`/invoices/${invoice.id}/send`, {
+    mutationFn: () =>
+      api(`/invoices/${invoice.id}/send`, {
         method: "POST",
         body: JSON.stringify({
           channel,
           recipient_name: name || null,
+          recipient_email: email || null,
           recipient_phone: phone || null,
           message: message || null,
         }),
-      });
-    },
+      }),
     onSuccess: () => {
       if (channel === "print") {
         window.open(apiUrl(`/invoices/${invoice.id}/pdf`), "_blank", "noopener,noreferrer");
@@ -607,12 +599,13 @@ export function SendInvoiceModal({
     },
   });
   const canSubmit = useMemo(() => {
+    if (needsEmail && !email.trim()) return false;
     if (needsPhone && !phone.trim()) return false;
     return true;
-  }, [needsPhone, phone]);
+  }, [needsEmail, needsPhone, email, phone]);
   const submitLabel =
     channel === "print" ? "Mark sent & print PDF" :
-    channel === "email" ? "Open mail draft" :
+    channel === "email" ? "Send via email" :
     channel === "whatsapp" ? "Send via WhatsApp" :
     "Send via SMS";
 
@@ -622,7 +615,7 @@ export function SendInvoiceModal({
         <div className="mb-4">
           <div className="text-sm font-semibold">Send invoice {invoice.number || ""}</div>
           <div className="text-xs text-muted-foreground">
-            Choose a channel. Sending posts revenue and marks the invoice as sent.
+            Choose a channel and recipient. Sending posts revenue and marks the invoice as sent.
             {invoice.total != null ? ` · ${inrExact(Number(invoice.total))}` : ""}
           </div>
         </div>
@@ -646,10 +639,10 @@ export function SendInvoiceModal({
           <Field label="Recipient name">
             <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="Contact person" />
           </Field>
-          {channel === "email" ? (
-            <p className="text-xs text-muted-foreground">
-              Opens a mail draft with subject autofilled and the invoice PDF attached. Enter the recipient and message in your mail app.
-            </p>
+          {needsEmail ? (
+            <Field label="Email">
+              <input className={inputClass} type="email" value={email} onChange={(e) => setEmail(e.target.value)} required placeholder="finance@client.com" />
+            </Field>
           ) : null}
           {needsPhone ? (
             <Field label="Phone">
@@ -658,11 +651,11 @@ export function SendInvoiceModal({
           ) : null}
           {channel === "print" ? (
             <p className="text-xs text-muted-foreground">Print opens the invoice PDF in a new tab after marking it sent.</p>
-          ) : channel !== "email" ? (
+          ) : (
             <Field label="Message (optional)">
               <textarea className={inputClass + " min-h-[72px]"} value={message} onChange={(e) => setMessage(e.target.value)} />
             </Field>
-          ) : null}
+          )}
           {mut.isError ? <p className="text-sm text-sf-accent">{(mut.error as Error).message}</p> : null}
         </div>
         <div className="mt-5 flex flex-wrap gap-2">

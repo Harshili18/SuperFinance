@@ -178,8 +178,8 @@ def send_invoice(
         raise HTTPException(400, "Only draft invoices can be sent.")
     payload = body
     channel = (payload.channel or "email").lower()
-    if channel not in {"email", "whatsapp", "sms", "print", "mailto"}:
-        raise HTTPException(400, "Channel must be email, whatsapp, sms, print, or mailto.")
+    if channel not in {"email", "whatsapp", "sms", "print"}:
+        raise HTTPException(400, "Channel must be email, whatsapp, sms, or print.")
     if channel in {"email"} and not (payload.recipient_email or "").strip():
         raise HTTPException(400, "Enter a recipient email for email delivery.")
     if channel in {"whatsapp", "sms"} and not (payload.recipient_phone or "").strip():
@@ -234,7 +234,7 @@ def send_invoice(
         "recipient_phone": payload.recipient_phone,
         "pdf_path": f"/api/v1/invoices/{inv.id}/pdf",
         "delivery": "recorded",
-        "note": "Delivery intent recorded. Mailto opens a local mail draft with the PDF; connect SMS/WhatsApp for live sending; print opens the PDF.",
+        "note": "Delivery intent recorded. Connect an email/SMS/WhatsApp provider for live sending; print opens the PDF.",
     }
 
 
