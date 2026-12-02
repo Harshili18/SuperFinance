@@ -11,6 +11,7 @@ import { Chips, Pill, Section } from "../components/FormKit";
 
 type Claim = {
   id: string;
+  employee_id?: string;
   employee: string;
   date: string;
   kind: string;
@@ -82,6 +83,7 @@ export function CampDetail() {
   const { id } = useParams();
   const [tab, setTab] = useState("overview");
   const [form, setForm] = useState<"none" | "expense" | "revenue" | "traveller">("none");
+  const [expandedTraveller, setExpandedTraveller] = useState<string | null>(null);
   const { data, isLoading, error } = useQuery({ queryKey: ["camp", id], queryFn: () => api<Detail>(`/camps/${id}`) });
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading camp…</p>;
   if (error || !data) return <p className="text-sm text-negative">Could not load this camp.</p>;
@@ -233,40 +235,68 @@ export function CampDetail() {
         <Section title="Team on this camp" hint="Stay, travel and food — camp reimbursements" actions={<span className="num text-sm font-semibold">{inr(data.camp_reimb_total || 0, false)}</span>}>
           {(data.travellers || []).length ? (
             <div className="space-y-2">
-              {data.travellers.map((t) => (
-                <div key={t.employee_id} className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl bg-surface-soft px-3 py-2.5">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-semibold">{t.employee}</p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      Stay {inr(t.stay, false)} · Travel {inr(t.travel, false)} · Food {inr(t.food, false)}
-                      {t.other ? ` · Other ${inr(t.other, false)}` : ""}
-                    </p>
+              {data.travellers.map((t) => {
+                const open = expandedTraveller === t.employee_id;
+                const claims = (data.camp_claims || []).filter(
+                  (c) => c.employee_id === t.employee_id || (!c.employee_id && c.employee === t.employee),
+                );
+                const breakdown = [
+                  t.stay ? `Stay ${inr(t.stay, false)}` : null,
+                  t.travel ? `Travel ${inr(t.travel, false)}` : null,
+                  t.food ? `Food ${inr(t.food, false)}` : null,
+                  t.other ? `Other ${inr(t.other, false)}` : null,
+                ].filter(Boolean);
+                return (
+                  <div key={t.employee_id} className="overflow-hidden rounded-xl bg-surface-soft">
+                    <button
+                      type="button"
+                      className="flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-muted/40"
+                      onClick={() => setExpandedTraveller(open ? null : t.employee_id)}
+                      aria-expanded={open}
+                    >
+                      <div className="flex min-w-0 items-center gap-2">
+                        <span className={`text-xs text-muted-foreground transition ${open ? "rotate-90" : ""}`}>▸</span>
+                        <p className="truncate text-sm font-semibold">{t.employee}</p>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <Pill tone="camp">Camp</Pill>
+                        <span className="num text-sm font-semibold">{inr(t.total, false)}</span>
+                      </div>
+                    </button>
+                    {open ? (
+                      <div className="space-y-2 border-t border-border/60 px-3 py-2.5">
+                        {breakdown.length ? (
+                          <p className="text-xs text-muted-foreground">{breakdown.join(" · ")}</p>
+                        ) : null}
+                        {claims.length ? (
+                          <DataTable
+                            compact
+                            rows={claims as unknown as Record<string, unknown>[]}
+                            empty=""
+                            columns={[
+                              { key: "category", label: "For" },
+                              { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
+                              { key: "status", label: "Status" },
+                              {
+                                key: "id",
+                                label: "",
+                                align: "right",
+                                render: (r) => <ClaimPay id={String(r.id)} status={String(r.status)} />,
+                              },
+                            ]}
+                          />
+                        ) : (
+                          <p className="text-xs text-muted-foreground">No claim lines for this traveller.</p>
+                        )}
+                      </div>
+                    ) : null}
                   </div>
-                  <div className="flex shrink-0 items-center gap-2">
-                    <Pill tone="camp">Camp</Pill>
-                    <span className="num text-sm font-semibold">{inr(t.total, false)}</span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           ) : (
             <p className="text-sm text-muted-foreground">No travellers yet.</p>
           )}
-          {(data.camp_claims || []).some((c) => c.status !== "paid") ? (
-            <div className="mt-3">
-              <DataTable
-                rows={data.camp_claims.filter((c) => c.status !== "paid") as unknown as Record<string, unknown>[]}
-                empty=""
-                columns={[
-                  { key: "employee", label: "Employee" },
-                  { key: "category", label: "For" },
-                  { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
-                  { key: "status", label: "Status" },
-                  { key: "id", label: "", align: "right", render: (r) => <ClaimPay id={String(r.id)} status={String(r.status)} /> },
-                ]}
-              />
-            </div>
-          ) : null}
         </Section>
       ) : null}
 

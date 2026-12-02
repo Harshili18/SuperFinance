@@ -183,7 +183,7 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
     def _claim(r: Reimbursement) -> dict:
         kind = r.kind or ("camp" if r.camp_id else "monthly")
         return {
-            "id": r.id, "employee": names.get(r.employee_id), "date": r.claim_date.isoformat(),
+            "id": r.id, "employee_id": r.employee_id, "employee": names.get(r.employee_id), "date": r.claim_date.isoformat(),
             "kind": kind, "category": r.category, "amount": float(r.amount), "status": r.status,
             "description": r.description, "label": "Camp reimbursement" if kind == "camp" else "Monthly reimbursement",
             "period_year": r.period_year, "period_month": r.period_month,
