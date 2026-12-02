@@ -278,9 +278,9 @@ export function Revenue() {
       <section ref={breakdownRef} id="revenue-breakdown" className="mt-4 scroll-mt-20">
         <Chips value={bucket} onChange={selectBucket} options={CHANNELS} />
 
-        {bucket === "all" || bucket === "b2b" ? (
-          <div className={`mt-3 grid gap-3 ${bucket === "all" ? "lg:grid-cols-2" : ""}`}>
-            <section className="surface-card p-3.5 md:p-4">
+        {bucket === "all" ? (
+          <div className="mt-3 grid gap-3 lg:grid-cols-3">
+            <section className="surface-card min-w-0 p-3.5 md:p-4">
               <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Top clients</h2>
               <p className="mb-2.5 text-xs text-muted-foreground">Who contributes the most in this period</p>
               <DataTable
@@ -306,65 +306,121 @@ export function Revenue() {
                 ]}
               />
             </section>
-            {bucket === "all" ? (
-              <section className="surface-card p-3.5 md:p-4">
-                <h2 className="mb-0.5 text-sm font-semibold tracking-tight">By channel</h2>
-                <p className="mb-2.5 text-xs text-muted-foreground">Mix of revenue channels for the selected period</p>
-                <DataTable
-                  compact
-                  rows={rollupChannels(br?.by_channel || []).map((r) => ({
-                    ...r,
-                    id: r.label,
-                  })) as unknown as Record<string, unknown>[]}
-                  empty="No channel totals yet."
-                  columns={[
-                    { key: "label", label: "Channel" },
-                    {
-                      key: "amount",
-                      label: "Revenue",
-                      align: "right",
-                      render: (r) => inr(Number(r.amount), false),
-                    },
-                  ]}
-                />
-              </section>
-            ) : null}
+            <section className="surface-card min-w-0 p-3.5 md:p-4">
+              <h2 className="mb-0.5 text-sm font-semibold tracking-tight">By channel</h2>
+              <p className="mb-2.5 text-xs text-muted-foreground">Mix of revenue channels for the selected period</p>
+              <DataTable
+                compact
+                rows={rollupChannels(br?.by_channel || []).map((r) => ({
+                  ...r,
+                  id: r.label,
+                })) as unknown as Record<string, unknown>[]}
+                empty="No channel totals yet."
+                columns={[
+                  { key: "label", label: "Channel" },
+                  {
+                    key: "amount",
+                    label: "Revenue",
+                    align: "right",
+                    render: (r) => inr(Number(r.amount), false),
+                  },
+                ]}
+              />
+            </section>
+            <section className="surface-card min-w-0 p-3.5 md:p-4">
+              <div className="mb-2.5 flex flex-wrap items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-sm font-semibold tracking-tight">Packages</h2>
+                  <p className="mt-0.5 text-xs text-muted-foreground">Revenue attributed to product packages</p>
+                </div>
+                <Link to="/b2c" className="shrink-0 text-xs font-semibold text-primary">
+                  Open B2C
+                </Link>
+              </div>
+              <DataTable
+                compact
+                rows={topPackages.map((r) => ({ ...r, id: r.key })) as unknown as Record<string, unknown>[]}
+                empty="No package revenue in this period."
+                columns={[
+                  {
+                    key: "label",
+                    label: "Package",
+                    render: (r) => String(r.label || r.key),
+                  },
+                  {
+                    key: "amount",
+                    label: "Revenue",
+                    align: "right",
+                    render: (r) => inr(Number(r.amount), false),
+                  },
+                ]}
+              />
+            </section>
           </div>
         ) : null}
 
         {bucket === "b2b" ? (
-          <section className="surface-card mt-3 p-3.5 md:p-4">
-            <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Camp revenue</h2>
-            <p className="mb-2.5 text-xs text-muted-foreground">B2B income linked to each camp</p>
-            <DataTable
-              rows={campRows.map((r) => ({ ...r, id: r.key })) as unknown as Record<string, unknown>[]}
-              empty="No camp revenue in this period."
-              columns={[
-                {
-                  key: "label",
-                  label: "Camp",
-                  render: (r) => {
-                    const name = campDisplayName(String(r.label || r.key));
-                    if (r.key === "unassigned") return name;
-                    return (
-                      <Link to={`/camps/${String(r.key)}`} className="font-medium text-primary hover:underline">
-                        {name}
+          <div className="mt-3 grid gap-3 lg:grid-cols-2">
+            <section className="surface-card min-w-0 p-3.5 md:p-4">
+              <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Top clients</h2>
+              <p className="mb-2.5 text-xs text-muted-foreground">Who contributes the most in this period</p>
+              <DataTable
+                compact
+                rows={topClients.map((r) => ({ ...r, id: r.key })) as unknown as Record<string, unknown>[]}
+                empty="No client-linked revenue in this period."
+                columns={[
+                  {
+                    key: "label",
+                    label: "Client",
+                    render: (r) => (
+                      <Link to={`/clients/${String(r.key)}`} className="font-medium text-primary hover:underline">
+                        {String(r.label || r.key)}
                       </Link>
-                    );
+                    ),
                   },
-                },
-                {
-                  key: "amount",
-                  label: "Revenue",
-                  align: "right",
-                  render: (r) => inr(Number(r.amount), false),
-                },
-              ]}
-            />
-          </section>
+                  {
+                    key: "amount",
+                    label: "Revenue",
+                    align: "right",
+                    render: (r) => inr(Number(r.amount), false),
+                  },
+                ]}
+              />
+            </section>
+            <section className="surface-card min-w-0 p-3.5 md:p-4">
+              <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Camp revenue</h2>
+              <p className="mb-2.5 text-xs text-muted-foreground">B2B income linked to each camp</p>
+              <DataTable
+                compact
+                rows={campRows.map((r) => ({ ...r, id: r.key })) as unknown as Record<string, unknown>[]}
+                empty="No camp revenue in this period."
+                columns={[
+                  {
+                    key: "label",
+                    label: "Camp",
+                    render: (r) => {
+                      const name = campDisplayName(String(r.label || r.key));
+                      if (r.key === "unassigned") return name;
+                      return (
+                        <Link to={`/camps/${String(r.key)}`} className="font-medium text-primary hover:underline">
+                          {name}
+                        </Link>
+                      );
+                    },
+                  },
+                  {
+                    key: "amount",
+                    label: "Revenue",
+                    align: "right",
+                    render: (r) => inr(Number(r.amount), false),
+                  },
+                ]}
+              />
+            </section>
+          </div>
         ) : null}
 
-        {bucket === "all" || bucket === "b2c" ? (
+        {bucket === "b2c" ? (
           <section className="surface-card mt-3 p-3.5 md:p-4">
             <div className="mb-2.5 flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0">
