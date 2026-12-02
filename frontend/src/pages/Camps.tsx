@@ -117,48 +117,54 @@ export function Camps() {
 
       {open ? (
         <form
-          className="surface-card flex flex-wrap gap-2 p-3.5"
+          className="surface-card flex flex-col gap-2 p-3.5"
           onSubmit={(e) => { e.preventDefault(); create.mutate(); }}
         >
-          <input className={inputClass + " max-w-xs"} placeholder="Camp name" value={name} onChange={(e) => setName(e.target.value)} required />
-          <input className={inputClass + " w-auto"} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          <div className="w-40">
-            <CreatableSelect
-              className={inputClass}
-              value={city}
-              onChange={setCity}
-              options={toOptions(lu?.cities)}
-              emptyOption="City"
-              allowCreate={false}
-              placeholder="City…"
-            />
+          <div className="flex flex-wrap gap-2">
+            <input className={inputClass + " min-w-[12rem] flex-1"} placeholder="Camp name" value={name} onChange={(e) => setName(e.target.value)} required />
+            <div className="min-w-[12rem] flex-1">
+              <CreatableSelect
+                className={inputClass}
+                value={client}
+                onChange={setClient}
+                options={toOptions(lu?.clients)}
+                emptyOption="Client"
+                allowCreate={false}
+                placeholder="Client…"
+              />
+            </div>
           </div>
-          <div className="w-44">
-            <CreatableSelect
-              className={inputClass}
-              value={client}
-              onChange={setClient}
-              options={toOptions(lu?.clients)}
-              emptyOption="Client"
-              allowCreate={false}
-              placeholder="Client…"
-            />
+          <div className="flex flex-wrap gap-2">
+            <div className="w-40">
+              <CreatableSelect
+                className={inputClass}
+                value={city}
+                onChange={setCity}
+                options={toOptions(lu?.cities)}
+                emptyOption="City"
+                allowCreate={false}
+                placeholder="City…"
+              />
+            </div>
+            <div className="w-28">
+              <CreatableSelect
+                className={inputClass}
+                value={channel}
+                onChange={setChannel}
+                options={[
+                  { value: "b2b", label: "B2B" },
+                  { value: "b2c", label: "B2C" },
+                ]}
+                allowCreate={false}
+                placeholder="Channel…"
+              />
+            </div>
+            <input className={inputClass + " w-auto"} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
           </div>
-          <div className="w-28">
-            <CreatableSelect
-              className={inputClass}
-              value={channel}
-              onChange={setChannel}
-              options={[
-                { value: "b2b", label: "B2B" },
-                { value: "b2c", label: "B2C" },
-              ]}
-              allowCreate={false}
-              placeholder="Channel…"
-            />
+          <div className="flex gap-2">
+            <button className="btn-primary">Create</button>
+            <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Cancel</button>
           </div>
-          <button className="btn-primary">Create</button>
-          <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Cancel</button>
         </form>
       ) : null}
 
@@ -190,15 +196,6 @@ export function Camps() {
           },
           { key: "margin", label: "Margin", align: "right", render: (r) => pct(Number(r.margin)) },
             { key: "roi", label: "ROI", align: "right", render: (r) => <span title="Camp profit ÷ investment × 100">{pct(Number(r.roi))}</span> },
-            {
-              key: "flags",
-              label: "Flags",
-              render: (r) => {
-                const flags = (r as CampRow & { flags?: string[] }).flags || [];
-                if (!flags.length) return "—";
-                return flags.map((f) => f.replace(/_/g, " ")).join(", ");
-              },
-            },
             { key: "status", label: "Status" },
           ]}
         />

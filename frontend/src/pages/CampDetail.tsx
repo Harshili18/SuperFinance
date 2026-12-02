@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowLeft } from "lucide-react";
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { inr } from "../lib/format";
 import { PageHeader } from "../components/AppShell";
@@ -81,6 +82,7 @@ function ClaimPay({ id, status }: { id: string; status: string }) {
 
 export function CampDetail() {
   const { id } = useParams();
+  const nav = useNavigate();
   const [tab, setTab] = useState("overview");
   const [form, setForm] = useState<"none" | "expense" | "revenue" | "traveller">("none");
   const [expandedTraveller, setExpandedTraveller] = useState<string | null>(null);
@@ -97,6 +99,14 @@ export function CampDetail() {
 
   return (
     <div className="min-w-0 space-y-3">
+      <button
+        type="button"
+        className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground transition hover:text-foreground"
+        onClick={() => nav("/camps")}
+      >
+        <ArrowLeft className="size-4" />
+        Back to camps
+      </button>
       <PageHeader
         title={data.name}
         subtitle={`${data.camp_number} · ${data.city || "—"} · ${data.client || "B2C"} · ${data.date}`}
