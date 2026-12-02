@@ -16,7 +16,7 @@ import { KpiCard } from "../components/KpiCard";
 import { MoneyLine, MoneyPie, Panel } from "../components/Charts";
 import type { Kpi } from "../lib/api";
 import { Chips, Pill, downloadExport } from "../components/FormKit";
-import { CampDataForm, ClinicianForm, ClinicianPayoutForm, EmployeeForm, ExpenseForm, InvoiceForm, MonthlyClaimForm, PartnerForm, PaymentForm, RevenueForm, SendInvoiceModal, UploadBox } from "../components/MoneyForms";
+import { CampDataForm, ClinicianForm, ClinicianPayoutForm, EmployeeForm, ExpenseForm, InvoiceForm, MonthlyClaimForm, PartnerForm, PaymentForm, SendInvoiceModal, UploadBox } from "../components/MoneyForms";
 import { Profitability } from "./Profitability";
 
 type MoneyRow = {
@@ -273,32 +273,6 @@ export function Payments() {
           { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
           { key: "method", label: "Method" },
           { key: "reference", label: "Reference" },
-        ]}
-      />
-    </div>
-  );
-}
-
-export function Revenue() {
-  const [open, setOpen] = useState(false);
-  const { data } = useQuery({ queryKey: ["revenue"], queryFn: () => api<{ items: Record<string, unknown>[] }>("/revenue") });
-  return (
-    <div className="space-y-3">
-      <PageHeader
-        title="Revenue"
-        subtitle="Every row is a posted revenue transaction."
-        actions={<button className="btn-primary" onClick={() => setOpen((v) => !v)}>Record revenue</button>}
-      />
-      {open ? <RevenueForm onDone={() => setOpen(false)} /> : null}
-      <DataTable
-        rows={data?.items || []}
-        empty="No revenue posted yet."
-        columns={[
-          { key: "date", label: "Date" },
-          { key: "channel", label: "Channel" },
-          { key: "description", label: "Description" },
-          { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
-          { key: "status", label: "Payment" },
         ]}
       />
     </div>

@@ -7,13 +7,13 @@ import { Landing } from "./pages/Landing";
 import { Login } from "./pages/Login";
 import { Overview } from "./pages/Overview";
 import { Expenses } from "./pages/Expenses";
+import { Revenue } from "./pages/Revenue";
 import { Camps } from "./pages/Camps";
 import { CampDetail } from "./pages/CampDetail";
 import { B2C } from "./pages/B2C";
 import { ClientDetail } from "./pages/Clients";
 import {
   Invoices,
-  Revenue,
   Reports as PnLPage,
   SettingsPage,
   Documents,

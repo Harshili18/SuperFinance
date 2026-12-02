@@ -1367,12 +1367,26 @@ def gst_summary(db: Session, f: Filters) -> dict:
 
 
 def revenue_ledger(db: Session, f: Filters) -> dict:
+    by_channel = group_sum(db, f, ["revenue"], Transaction.channel)
+    by_camp_raw = group_sum(db, f, ["revenue"], Transaction.camp_id)
+    camp_ids = [r["key"] for r in by_camp_raw if r["key"] != "unassigned"]
+    camp_names = {
+        c.id: c.name
+        for c in db.scalars(select(Camp).where(Camp.id.in_(camp_ids))).all()
+    } if camp_ids else {}
+    buckets = {str(r["key"]): r["amount"] for r in by_channel}
     return {
-        "by_channel": group_sum(db, f, ["revenue"], Transaction.channel),
+        "total": money(net_revenue(db, f)),
+        "buckets": buckets,
+        "by_channel": by_channel,
         "by_client": group_sum(db, f, ["revenue"], Transaction.client_id),
         "by_package": group_sum(db, f, ["revenue"], Transaction.package_id),
         "by_category": group_sum(db, f, ["revenue"], Transaction.category),
-        "total": money(net_revenue(db, f)),
+        "by_camp": [
+            {"key": r["key"], "label": camp_names.get(r["key"], r["key"] if r["key"] != "unassigned" else "Unassigned"), "amount": r["amount"]}
+            for r in sorted(by_camp_raw, key=lambda x: -x["amount"])
+        ],
+        "by_month": [{"key": r["month"], "amount": r["amount"]} for r in monthly_series(db, f, ["revenue"])],
     }
 
 

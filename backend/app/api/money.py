@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.config import settings
 from app.db.session import get_db
 from app.deps import current_user, require
-from app.models import Camp, Clinician, Document, Employee, Expense, Invoice, InvoiceItem, Payment, Reimbursement, User, uid
+from app.models import Camp, Client, Clinician, Document, Employee, Expense, Invoice, InvoiceItem, Package, Payment, Reimbursement, User, uid
 from app.schemas import (
     ClinicianPayoutIn,
     ExpenseBulkIn,
@@ -316,10 +316,27 @@ def list_revenue(db: Session = Depends(get_db), user: User = Depends(current_use
         select(Transaction).where(Transaction.org_id == user.org_id, Transaction.txn_type == "revenue", Transaction.status == "posted")
         .order_by(Transaction.txn_date.desc()).limit(500)
     ).all()
+    client_ids = {t.client_id for t in rows if t.client_id}
+    camp_ids = {t.camp_id for t in rows if t.camp_id}
+    package_ids = {t.package_id for t in rows if t.package_id}
+    clients = {c.id: c.name for c in db.scalars(select(Client).where(Client.id.in_(client_ids))).all()} if client_ids else {}
+    camps = {c.id: c.name for c in db.scalars(select(Camp).where(Camp.id.in_(camp_ids))).all()} if camp_ids else {}
+    packages = {p.id: p.name for p in db.scalars(select(Package).where(Package.id.in_(package_ids))).all()} if package_ids else {}
     return {"items": [
-        {"id": t.id, "date": t.txn_date.isoformat(), "amount": float(t.net_amount), "channel": t.channel,
-         "client_id": t.client_id, "camp_id": t.camp_id, "package_id": t.package_id,
-         "status": t.payment_status, "description": t.description}
+        {
+            "id": t.id,
+            "date": t.txn_date.isoformat(),
+            "amount": float(t.net_amount),
+            "channel": t.channel,
+            "client_id": t.client_id,
+            "client": clients.get(t.client_id) if t.client_id else None,
+            "camp_id": t.camp_id,
+            "camp": camps.get(t.camp_id) if t.camp_id else None,
+            "package_id": t.package_id,
+            "package": packages.get(t.package_id) if t.package_id else None,
+            "status": t.payment_status,
+            "description": t.description,
+        }
         for t in rows
     ]}
 
