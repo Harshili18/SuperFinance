@@ -113,6 +113,7 @@ def normalize_expense_category(raw: str) -> tuple[str, bool]:
 
 
 def normalize_reimb_type(raw: str) -> tuple[str, bool]:
+    """Return (type slug, known). Unknown types are kept as slugs so custom types survive import."""
     key = (raw or "").strip().lower()
     if not key:
         return "other", False
@@ -120,7 +121,7 @@ def normalize_reimb_type(raw: str) -> tuple[str, bool]:
         return REIMB_TYPE_ALIASES[key], True
     slug = re.sub(r"[^a-z0-9]+", "_", key).strip("_") or "other"
     known = slug in {"travel", "wifi", "company_expense", "other"}
-    return (slug if known else "other"), known or slug == "other"
+    return slug, known
 
 
 def read_tabular_rows(filename: str, raw: bytes) -> tuple[list[str], list[dict[str, Any]]]:

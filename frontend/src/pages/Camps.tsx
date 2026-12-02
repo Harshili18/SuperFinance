@@ -6,7 +6,7 @@ import { inr, pct } from "../lib/format";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/AppShell";
 import { KpiCard } from "../components/KpiCard";
-import { downloadExport, inputClass, useLookups } from "../components/FormKit";
+import { CreatableSelect, downloadExport, inputClass, toOptions, useLookups } from "../components/FormKit";
 
 type CampRow = {
   camp_id: string;
@@ -86,40 +86,77 @@ export function Camps() {
         >
           <input className={inputClass + " max-w-xs"} placeholder="Camp name" value={name} onChange={(e) => setName(e.target.value)} required />
           <input className={inputClass + " w-auto"} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          <select className={inputClass + " w-auto"} value={city} onChange={(e) => setCity(e.target.value)}>
-            <option value="">City</option>
-            {lu?.cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <select className={inputClass + " w-auto"} value={client} onChange={(e) => setClient(e.target.value)}>
-            <option value="">Client</option>
-            {lu?.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <select className={inputClass + " w-auto"} value={channel} onChange={(e) => setChannel(e.target.value)}>
-            <option value="b2b">B2B</option>
-            <option value="b2c">B2C</option>
-          </select>
+          <div className="w-40">
+            <CreatableSelect
+              className={inputClass}
+              value={city}
+              onChange={setCity}
+              options={toOptions(lu?.cities)}
+              emptyOption="City"
+              allowCreate={false}
+              placeholder="City…"
+            />
+          </div>
+          <div className="w-44">
+            <CreatableSelect
+              className={inputClass}
+              value={client}
+              onChange={setClient}
+              options={toOptions(lu?.clients)}
+              emptyOption="Client"
+              allowCreate={false}
+              placeholder="Client…"
+            />
+          </div>
+          <div className="w-28">
+            <CreatableSelect
+              className={inputClass}
+              value={channel}
+              onChange={setChannel}
+              options={[
+                { value: "b2b", label: "B2B" },
+                { value: "b2c", label: "B2C" },
+              ]}
+              allowCreate={false}
+              placeholder="Channel…"
+            />
+          </div>
           <button className="btn-primary">Create</button>
           <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Cancel</button>
         </form>
       ) : null}
 
       <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-        <select className={inputClass} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
-          <option value="">All statuses</option>
-          <option value="planned">Planned</option>
-          <option value="confirmed">Confirmed</option>
-          <option value="in_progress">In progress</option>
-          <option value="completed">Completed</option>
-          <option value="cancelled">Cancelled</option>
-        </select>
-        <select className={inputClass} value={cityFilter} onChange={(e) => setCityFilter(e.target.value)}>
-          <option value="">All cities</option>
-          {lu?.cities.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-        </select>
-        <select className={inputClass} value={clientFilter} onChange={(e) => setClientFilter(e.target.value)}>
-          <option value="">All clients</option>
-          {lu?.clients.map((c) => <option key={c.id} value={c.name}>{c.name}</option>)}
-        </select>
+        <CreatableSelect
+          value={statusFilter}
+          onChange={setStatusFilter}
+          options={[
+            { value: "planned", label: "Planned" },
+            { value: "confirmed", label: "Confirmed" },
+            { value: "in_progress", label: "In progress" },
+            { value: "completed", label: "Completed" },
+            { value: "cancelled", label: "Cancelled" },
+          ]}
+          emptyOption="All statuses"
+          allowCreate={false}
+          placeholder="Status…"
+        />
+        <CreatableSelect
+          value={cityFilter}
+          onChange={setCityFilter}
+          options={(lu?.cities || []).map((c) => ({ value: c.name, label: c.name }))}
+          emptyOption="All cities"
+          allowCreate={false}
+          placeholder="City…"
+        />
+        <CreatableSelect
+          value={clientFilter}
+          onChange={setClientFilter}
+          options={(lu?.clients || []).map((c) => ({ value: c.name, label: c.name }))}
+          emptyOption="All clients"
+          allowCreate={false}
+          placeholder="Client…"
+        />
       </div>
 
       <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">

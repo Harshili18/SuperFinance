@@ -17,6 +17,7 @@ from app.models import (
     PackageCost,
     PartnerPrice,
     Reimbursement,
+    Transaction,
     User,
     Vendor,
 )
@@ -34,6 +35,50 @@ def _page(q, page: int, page_size: int):
 @router.get("/lookups")
 def lookups(db: Session = Depends(get_db), user: User = Depends(current_user)):
     org = user.org_id
+    reimb_types = [
+        c
+        for c in db.scalars(
+            select(Reimbursement.category)
+            .where(Reimbursement.org_id == org, Reimbursement.category.is_not(None))
+            .distinct()
+            .order_by(Reimbursement.category)
+        ).all()
+        if c
+    ]
+    expense_categories = [
+        c
+        for c in db.scalars(
+            select(Expense.category)
+            .where(Expense.org_id == org, Expense.category.is_not(None))
+            .distinct()
+            .order_by(Expense.category)
+        ).all()
+        if c
+    ]
+    software_tools = [
+        c
+        for c in db.scalars(
+            select(Expense.subcategory)
+            .where(
+                Expense.org_id == org,
+                Expense.category == "software",
+                Expense.subcategory.is_not(None),
+            )
+            .distinct()
+            .order_by(Expense.subcategory)
+        ).all()
+        if c
+    ]
+    revenue_channels = [
+        c
+        for c in db.scalars(
+            select(Transaction.channel)
+            .where(Transaction.org_id == org, Transaction.channel.is_not(None))
+            .distinct()
+            .order_by(Transaction.channel)
+        ).all()
+        if c
+    ]
     return {
         "cities": [{"id": x.id, "name": x.name} for x in db.scalars(select(City).where(City.org_id == org))],
         "clients": [{"id": x.id, "name": x.name} for x in db.scalars(select(Client).where(Client.org_id == org))],
@@ -43,6 +88,10 @@ def lookups(db: Session = Depends(get_db), user: User = Depends(current_user)):
         "employees": [{"id": x.id, "name": x.name} for x in db.scalars(select(Employee).where(Employee.org_id == org))],
         "camps": [{"id": x.id, "name": x.name} for x in db.scalars(select(Camp).where(Camp.org_id == org))],
         "clinicians": [{"id": x.id, "name": x.name, "kind": x.kind} for x in db.scalars(select(Clinician).where(Clinician.org_id == org))],
+        "reimb_types": reimb_types,
+        "expense_categories": expense_categories,
+        "software_tools": software_tools,
+        "revenue_channels": revenue_channels,
     }
 
 

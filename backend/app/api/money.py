@@ -22,6 +22,7 @@ from app.schemas import (
 from app.services.ledger import CATEGORY_ACCOUNT, REVENUE_ACCOUNT, audit, post_transaction, void_transaction
 from app.services.finance import Filters, net_revenue
 from app.services.import_parse import (
+    normalize_reimb_type,
     parse_expense_rows,
     parse_reimbursement_rows,
     read_tabular_rows,
@@ -405,6 +406,8 @@ def create_reimb(body: ReimbursementIn, db: Session = Depends(get_db), user: Use
             data["period_year"] = body.claim_date.year
             data["period_month"] = body.claim_date.month
     data["kind"] = kind
+    # Allow custom types (e.g. "Flat rent" → flat_rent)
+    data["category"], _ = normalize_reimb_type(data.get("category") or "other")
     if kind == "camp" and not data.get("description"):
         data["description"] = f"Camp reimbursement · {data['category']}"
     elif kind == "monthly" and not data.get("description"):
@@ -687,6 +690,7 @@ def bulk_create_reimbursements(
         data = item.model_dump()
         data["kind"] = "monthly"
         data["camp_id"] = None
+        data["category"], _ = normalize_reimb_type(data.get("category") or "other")
         if not data.get("period_year"):
             data["period_year"] = item.claim_date.year
             data["period_month"] = item.claim_date.month

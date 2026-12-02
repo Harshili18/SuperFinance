@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { SlidersHorizontal } from "lucide-react";
 import { api } from "../lib/api";
 import { useFilters, type FilterState } from "../lib/filters";
+import { CreatableSelect, toOptions } from "./FormKit";
 
 type Lookups = {
   cities: { id: string; name: string }[];
@@ -18,7 +19,7 @@ const periods = [
   ["last_year", "Last year"],
   ["week", "This week"],
   ["today", "Today"],
-];
+] as const;
 
 function periodLabel(period: string): string {
   return periods.find(([v]) => v === period)?.[1] || period;
@@ -58,16 +59,16 @@ export function FilterBar() {
       <span className="hidden text-[11px] text-muted-foreground sm:inline" title="Active reporting period">
         Period: <span className="font-medium text-foreground">{activeLabel}</span>
       </span>
-      <select
-        className="h-9 max-w-[148px] rounded-xl border border-input bg-card px-2.5 text-xs font-medium outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15"
-        value={filters.period}
-        onChange={(e) => set("period", e.target.value)}
-        title="Global date period applied across modules"
-      >
-        {periods.map(([v, l]) => (
-          <option key={v} value={v}>{l}</option>
-        ))}
-      </select>
+      <div className="w-[148px]">
+        <CreatableSelect
+          className="h-9 max-w-[148px] rounded-xl border border-input bg-card px-2.5 text-xs font-medium outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15"
+          value={filters.period}
+          onChange={(v) => set("period", v)}
+          options={periods.map(([value, label]) => ({ value, label }))}
+          allowCreate={false}
+          placeholder="Period…"
+        />
+      </div>
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
@@ -83,32 +84,61 @@ export function FilterBar() {
       {open ? (
         <div className="absolute right-0 top-11 z-40 w-72 space-y-2.5 rounded-2xl border border-border bg-card p-3.5 shadow-soft">
           <p className="px-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-muted-foreground">Refine view</p>
-          <select className={sel} value={filters.city_id || ""} onChange={(e) => set("city_id", e.target.value)}>
-            <option value="">All cities</option>
-            {data?.cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <select className={sel} value={filters.business_model || ""} onChange={(e) => set("business_model", e.target.value)}>
-            <option value="">B2B + B2C</option>
-            <option value="b2b">B2B</option>
-            <option value="b2c">B2C</option>
-          </select>
-          <select className={sel} value={filters.channel || ""} onChange={(e) => set("channel", e.target.value)}>
-            <option value="">All channels</option>
-            <option value="camp">B2B Camp</option>
-            <option value="app">B2C / App</option>
-            <option value="b2b">B2B</option>
-            <option value="online_pt">Online Personal Training</option>
-            <option value="consultation">Consultation</option>
-            <option value="other">Other</option>
-          </select>
-          <select className={sel} value={filters.client_id || ""} onChange={(e) => set("client_id", e.target.value)}>
-            <option value="">All clients</option>
-            {data?.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
-          <select className={sel} value={filters.package_id || ""} onChange={(e) => set("package_id", e.target.value)}>
-            <option value="">All packages</option>
-            {data?.packages.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          <CreatableSelect
+            className={sel}
+            value={filters.city_id || ""}
+            onChange={(v) => set("city_id", v)}
+            options={toOptions(data?.cities)}
+            emptyOption="All cities"
+            allowCreate={false}
+            placeholder="City…"
+          />
+          <CreatableSelect
+            className={sel}
+            value={filters.business_model || ""}
+            onChange={(v) => set("business_model", v)}
+            options={[
+              { value: "b2b", label: "B2B" },
+              { value: "b2c", label: "B2C" },
+            ]}
+            emptyOption="B2B + B2C"
+            allowCreate={false}
+            placeholder="Business model…"
+          />
+          <CreatableSelect
+            className={sel}
+            value={filters.channel || ""}
+            onChange={(v) => set("channel", v)}
+            options={[
+              { value: "camp", label: "B2B Camp" },
+              { value: "app", label: "B2C / App" },
+              { value: "b2b", label: "B2B" },
+              { value: "online_pt", label: "Online Personal Training" },
+              { value: "consultation", label: "Consultation" },
+              { value: "other", label: "Other" },
+            ]}
+            emptyOption="All channels"
+            allowCreate={false}
+            placeholder="Channel…"
+          />
+          <CreatableSelect
+            className={sel}
+            value={filters.client_id || ""}
+            onChange={(v) => set("client_id", v)}
+            options={toOptions(data?.clients)}
+            emptyOption="All clients"
+            allowCreate={false}
+            placeholder="Client…"
+          />
+          <CreatableSelect
+            className={sel}
+            value={filters.package_id || ""}
+            onChange={(v) => set("package_id", v)}
+            options={toOptions(data?.packages)}
+            emptyOption="All packages"
+            allowCreate={false}
+            placeholder="Package…"
+          />
           <button
             type="button"
             className="text-xs font-medium text-primary hover:underline"

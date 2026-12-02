@@ -2,7 +2,15 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState } from "react";
 import { api, apiUrl } from "../lib/api";
 import { inrExact } from "../lib/format";
-import { Field, PanelForm, inputClass, useLookups } from "./FormKit";
+import {
+  CreatableSelect,
+  Field,
+  PanelForm,
+  inputClass,
+  mergeCreatableOptions,
+  toOptions,
+  useLookups,
+} from "./FormKit";
 
 export type ExpenseSeed = {
   date?: string;
@@ -20,7 +28,7 @@ export type ReimbSeed = {
   date?: string;
 };
 
-const CATS_CAMP = [
+const CATS_CAMP: [string, string][] = [
   ["travel", "Travel"],
   ["food", "Food"],
   ["stay", "Stay"],
@@ -33,7 +41,7 @@ const CATS_CAMP = [
   ["metsights", "Metsights (bio-AI reports)"],
   ["miscellaneous", "Misc"],
 ];
-const CATS_OPS = [
+const CATS_OPS: [string, string][] = [
   ["rent", "Rent"],
   ["salaries", "Salary"],
   ["software", "AI / software"],
@@ -46,11 +54,17 @@ const CATS_OPS = [
   ["events", "Events"],
   ["miscellaneous", "Miscellaneous"],
 ];
-const TOOLS = [
+const TOOLS: [string, string][] = [
   ["cursor", "Cursor"],
   ["claude", "Claude"],
   ["figma", "Figma"],
   ["other", "Other tool"],
+];
+const REIMB_TYPES: [string, string][] = [
+  ["travel", "Travel"],
+  ["wifi", "Wifi"],
+  ["company_expense", "Company expense"],
+  ["other", "Other"],
 ];
 
 export function ExpenseForm({
@@ -65,6 +79,14 @@ export function ExpenseForm({
   const qc = useQueryClient();
   const { data: lu } = useLookups();
   const cats = campId ? CATS_CAMP : CATS_OPS;
+  const categoryOptions = useMemo(
+    () => mergeCreatableOptions(cats, lu?.expense_categories),
+    [cats, lu?.expense_categories],
+  );
+  const toolOptions = useMemo(
+    () => mergeCreatableOptions(TOOLS, lu?.software_tools),
+    [lu?.software_tools],
+  );
   const [date, setDate] = useState(seed?.date || new Date().toISOString().slice(0, 10));
   const [amount, setAmount] = useState(seed?.amount || "");
   const [category, setCategory] = useState(seed?.category || (campId ? "travel" : "rent"));
@@ -135,48 +157,75 @@ export function ExpenseForm({
       <Field label="Date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
       <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
       <Field label="Category">
-        <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)}>
-          {cats.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          {!cats.some(([v]) => v === category) ? <option value={category}>{category}</option> : null}
-        </select>
+        <CreatableSelect
+          value={category}
+          onChange={setCategory}
+          options={categoryOptions}
+          placeholder="Type or select category…"
+          required
+        />
       </Field>
       {category === "software" ? (
         <Field label="Tool">
-          <select className={inputClass} value={tool} onChange={(e) => setTool(e.target.value)}>
-            {TOOLS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
+          <CreatableSelect
+            value={tool}
+            onChange={setTool}
+            options={toolOptions}
+            placeholder="Type or select tool…"
+            required
+          />
         </Field>
       ) : null}
       {category === "salaries" ? (
         <Field label="Employee">
-          <select className={inputClass} value={emp} onChange={(e) => setEmp(e.target.value)}>
-            <option value="">All / unassigned</option>
-            {lu?.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-          </select>
+          <CreatableSelect
+            value={emp}
+            onChange={setEmp}
+            options={toOptions(lu?.employees)}
+            emptyOption="All / unassigned"
+            allowCreate={false}
+            placeholder="Type employee…"
+          />
         </Field>
       ) : null}
       {isLab ? (
         <Field label="Lab partner">
-          <select className={inputClass} value={partner} onChange={(e) => setPartner(e.target.value)} required>
-            <option value="">Select partner</option>
-            {lu?.partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-          </select>
+          <CreatableSelect
+            value={partner}
+            onChange={setPartner}
+            options={toOptions(lu?.partners)}
+            emptyOption="Select partner"
+            allowCreate={false}
+            placeholder="Type partner…"
+            required
+          />
         </Field>
       ) : null}
       {isLab ? (
         <Field label="Billing">
-          <select className={inputClass} value={billingMode} onChange={(e) => setBillingMode(e.target.value as "prepaid" | "credit")}>
-            <option value="credit">Credit — bill after tests</option>
-            <option value="prepaid">Prepaid — advance against tests</option>
-          </select>
+          <CreatableSelect
+            value={billingMode}
+            onChange={(v) => setBillingMode(v as "prepaid" | "credit")}
+            options={[
+              { value: "credit", label: "Credit — bill after tests" },
+              { value: "prepaid", label: "Prepaid — advance against tests" },
+            ]}
+            allowCreate={false}
+            placeholder="Type billing…"
+            required
+          />
         </Field>
       ) : null}
       {!campId ? (
         <Field label="Camp (optional)">
-          <select className={inputClass} value={camp} onChange={(e) => setCamp(e.target.value)}>
-            <option value="">Company expense</option>
-            {lu?.camps.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          <CreatableSelect
+            value={camp}
+            onChange={setCamp}
+            options={toOptions(lu?.camps)}
+            emptyOption="Company expense"
+            allowCreate={false}
+            placeholder="Type camp…"
+          />
         </Field>
       ) : null}
       <div className={!campId ? "md:col-span-1 lg:col-span-2" : "md:col-span-2 lg:col-span-3"}>
@@ -211,9 +260,21 @@ export function ExpenseForm({
   );
 }
 
+const REVENUE_CHANNELS = [
+  ["b2b", "B2B"],
+  ["app", "B2C / App"],
+  ["b2c", "B2C"],
+  ["consultation", "Consultation"],
+  ["other", "Other"],
+] as const;
+
 export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () => void }) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
+  const channelOptions = useMemo(
+    () => mergeCreatableOptions(REVENUE_CHANNELS, lu?.revenue_channels),
+    [lu?.revenue_channels],
+  );
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [amount, setAmount] = useState("");
   const [channel, setChannel] = useState(campId ? "camp" : "b2b");
@@ -246,26 +307,34 @@ export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () =
       <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
       {campId ? null : (
         <Field label="Channel">
-          <select className={inputClass} value={channel} onChange={(e) => setChannel(e.target.value)}>
-            <option value="b2b">B2B</option>
-            <option value="app">B2C / App</option>
-            <option value="b2c">B2C</option>
-            <option value="consultation">Consultation</option>
-            <option value="other">Other</option>
-          </select>
+          <CreatableSelect
+            value={channel}
+            onChange={setChannel}
+            options={channelOptions}
+            placeholder="Type or select channel…"
+            required
+          />
         </Field>
       )}
       <Field label="Package">
-        <select className={inputClass} value={pkg} onChange={(e) => setPkg(e.target.value)}>
-          <option value="">—</option>
-          {lu?.packages.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
+        <CreatableSelect
+          value={pkg}
+          onChange={setPkg}
+          options={toOptions(lu?.packages)}
+          emptyOption="—"
+          allowCreate={false}
+          placeholder="Type package…"
+        />
       </Field>
       <Field label="Client">
-        <select className={inputClass} value={client} onChange={(e) => setClient(e.target.value)}>
-          <option value="">—</option>
-          {lu?.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <CreatableSelect
+          value={client}
+          onChange={setClient}
+          options={toOptions(lu?.clients)}
+          emptyOption="—"
+          allowCreate={false}
+          placeholder="Type client…"
+        />
       </Field>
       {mut.isError ? <p className="text-sm text-sf-accent md:col-span-3">{(mut.error as Error).message}</p> : null}
     </PanelForm>
@@ -332,16 +401,25 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
         }
       >
         <Field label="Client">
-          <select className={inputClass} value={client} onChange={(e) => setClient(e.target.value)} required>
-            <option value="">Select client</option>
-            {lu?.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          <CreatableSelect
+            value={client}
+            onChange={setClient}
+            options={toOptions(lu?.clients)}
+            emptyOption="Select client"
+            allowCreate={false}
+            placeholder="Type client…"
+            required
+          />
         </Field>
         <Field label="Camp">
-          <select className={inputClass} value={camp} onChange={(e) => setCamp(e.target.value)}>
-            <option value="">—</option>
-            {lu?.camps.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-          </select>
+          <CreatableSelect
+            value={camp}
+            onChange={setCamp}
+            options={toOptions(lu?.camps)}
+            emptyOption="—"
+            allowCreate={false}
+            placeholder="Type camp…"
+          />
         </Field>
         <Field label="Invoice date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
         <Field label="Due date"><input className={inputClass} type="date" value={due} onChange={(e) => setDue(e.target.value)} /></Field>
@@ -656,10 +734,15 @@ export function CampTravellerForm({ campId, onDone }: { campId: string; onDone?:
   return (
     <PanelForm title="Add traveller" submit="Save camp reimbursement" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
       <Field label="Who travelled">
-        <select className={inputClass} value={emp} onChange={(e) => setEmp(e.target.value)} required>
-          <option value="">Select employee</option>
-          {lu?.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-        </select>
+        <CreatableSelect
+          value={emp}
+          onChange={setEmp}
+          options={toOptions(lu?.employees)}
+          emptyOption="Select employee"
+          allowCreate={false}
+          placeholder="Type employee…"
+          required
+        />
       </Field>
       <Field label="Date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
       <div className="grid grid-cols-2 gap-3 md:col-span-2 lg:col-span-3 lg:grid-cols-4">
@@ -675,12 +758,17 @@ export function CampTravellerForm({ campId, onDone }: { campId: string; onDone?:
 
 export function SubscriptionForm({ onDone }: { onDone?: () => void }) {
   const qc = useQueryClient();
+  const { data: lu } = useLookups();
+  const toolOptions = useMemo(
+    () => mergeCreatableOptions(TOOLS, lu?.software_tools),
+    [lu?.software_tools],
+  );
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [amount, setAmount] = useState("");
   const [tool, setTool] = useState("cursor");
   const [desc, setDesc] = useState("");
 
-  const toolLabel = TOOLS.find(([v]) => v === tool)?.[1] || tool;
+  const toolLabel = toolOptions.find((o) => o.value === tool)?.label || tool;
   const mut = useMutation({
     mutationFn: () =>
       api("/expenses", {
@@ -715,13 +803,13 @@ export function SubscriptionForm({ onDone }: { onDone?: () => void }) {
     >
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:col-span-2 lg:col-span-3 lg:grid-cols-4">
         <Field label="Tool">
-          <select className={inputClass} value={tool} onChange={(e) => setTool(e.target.value)}>
-            {TOOLS.map(([v, l]) => (
-              <option key={v} value={v}>
-                {l}
-              </option>
-            ))}
-          </select>
+          <CreatableSelect
+            value={tool}
+            onChange={setTool}
+            options={toolOptions}
+            placeholder="Type or select tool…"
+            required
+          />
         </Field>
         <Field label="Amount (₹)">
           <input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required />
@@ -746,6 +834,10 @@ export function SubscriptionForm({ onDone }: { onDone?: () => void }) {
 export function MonthlyClaimForm({ onDone, seed }: { onDone?: () => void; seed?: ReimbSeed | null }) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
+  const typeOptions = useMemo(
+    () => mergeCreatableOptions(REIMB_TYPES, lu?.reimb_types),
+    [lu?.reimb_types],
+  );
   const [emp, setEmp] = useState(seed?.employee_id || "");
   const [amount, setAmount] = useState(seed?.amount || "");
   const [date, setDate] = useState(seed?.date || new Date().toISOString().slice(0, 10));
@@ -782,18 +874,24 @@ export function MonthlyClaimForm({ onDone, seed }: { onDone?: () => void; seed?:
     <PanelForm title="Add reimbursement" submit="Submit" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:col-span-2 lg:col-span-3 lg:grid-cols-4">
         <Field label="Employee">
-          <select className={inputClass} value={emp} onChange={(e) => setEmp(e.target.value)} required>
-            <option value="">Select</option>
-            {lu?.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-          </select>
+          <CreatableSelect
+            value={emp}
+            onChange={setEmp}
+            options={toOptions(lu?.employees)}
+            emptyOption="Select"
+            allowCreate={false}
+            placeholder="Type employee…"
+            required
+          />
         </Field>
         <Field label="Type">
-          <select className={inputClass} value={category} onChange={(e) => setCategory(e.target.value)}>
-            <option value="travel">Travel</option>
-            <option value="wifi">Wifi</option>
-            <option value="company_expense">Company expense</option>
-            <option value="other">Other</option>
-          </select>
+          <CreatableSelect
+            value={category}
+            onChange={setCategory}
+            options={typeOptions}
+            placeholder="e.g. Travel or Flat rent"
+            required
+          />
         </Field>
         <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
         <Field label="Month"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
@@ -853,10 +951,14 @@ export function ClinicianPayoutForm({ clinicianId, typicalFee, onDone }: { clini
       <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
       <Field label="Date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
       <Field label="Camp (if for a camp)">
-        <select className={inputClass} value={camp} onChange={(e) => setCamp(e.target.value)}>
-          <option value="">Not camp-linked</option>
-          {lu?.camps.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <CreatableSelect
+          value={camp}
+          onChange={setCamp}
+          options={toOptions(lu?.camps)}
+          emptyOption="Not camp-linked"
+          allowCreate={false}
+          placeholder="Type camp…"
+        />
       </Field>
       {mut.isError ? <p className="text-sm text-sf-accent md:col-span-3">{(mut.error as Error).message}</p> : null}
     </PanelForm>
@@ -904,10 +1006,14 @@ export function PackageForm({ onDone }: { onDone?: () => void }) {
         <input className={inputClass} type="number" min="0" value={diag} onChange={(e) => setDiag(e.target.value)} placeholder="Per package lab cost" />
       </Field>
       <Field label="Diagnostic partner">
-        <select className={inputClass} value={partner} onChange={(e) => setPartner(e.target.value)}>
-          <option value="">—</option>
-          {lu?.partners.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
-        </select>
+        <CreatableSelect
+          value={partner}
+          onChange={setPartner}
+          options={toOptions(lu?.partners)}
+          emptyOption="—"
+          allowCreate={false}
+          placeholder="Type partner…"
+        />
       </Field>
       <Field label="Consultation cost (₹)">
         <input className={inputClass} type="number" min="0" value={consult} onChange={(e) => setConsult(e.target.value)} placeholder="Doctor / nutritionist fee" />
@@ -984,10 +1090,14 @@ export function EmployeeForm({ onDone }: { onDone?: () => void }) {
       <Field label="Designation"><input className={inputClass} value={designation} onChange={(e) => setDesignation(e.target.value)} placeholder="Coordinator…" /></Field>
       <Field label="Joining date"><input className={inputClass} type="date" value={joiningDate} onChange={(e) => setJoiningDate(e.target.value)} /></Field>
       <Field label="City">
-        <select className={inputClass} value={city} onChange={(e) => setCity(e.target.value)}>
-          <option value="">Select city</option>
-          {lu?.cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <CreatableSelect
+          value={city}
+          onChange={setCity}
+          options={toOptions(lu?.cities)}
+          emptyOption="Select city"
+          allowCreate={false}
+          placeholder="Type city…"
+        />
       </Field>
       <Field label="Monthly salary (₹)"><input className={inputClass} type="number" min="0" value={salary} onChange={(e) => setSalary(e.target.value)} /></Field>
       <Field label="CTC (₹)"><input className={inputClass} type="number" min="0" value={ctc} onChange={(e) => setCtc(e.target.value)} /></Field>
@@ -1041,22 +1151,36 @@ export function CampDataForm({ onDone }: { onDone?: () => void }) {
       <Field label="Camp date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
       <Field label="Location"><input className={inputClass} value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Venue / address" /></Field>
       <Field label="City">
-        <select className={inputClass} value={city} onChange={(e) => setCity(e.target.value)}>
-          <option value="">Select city</option>
-          {lu?.cities.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <CreatableSelect
+          value={city}
+          onChange={setCity}
+          options={toOptions(lu?.cities)}
+          emptyOption="Select city"
+          allowCreate={false}
+          placeholder="Type city…"
+        />
       </Field>
       <Field label="Client">
-        <select className={inputClass} value={client} onChange={(e) => setClient(e.target.value)}>
-          <option value="">Select client</option>
-          {lu?.clients.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-        </select>
+        <CreatableSelect
+          value={client}
+          onChange={setClient}
+          options={toOptions(lu?.clients)}
+          emptyOption="Select client"
+          allowCreate={false}
+          placeholder="Type client…"
+        />
       </Field>
       <Field label="Channel">
-        <select className={inputClass} value={channel} onChange={(e) => setChannel(e.target.value)}>
-          <option value="b2b">B2B</option>
-          <option value="b2c">B2C</option>
-        </select>
+        <CreatableSelect
+          value={channel}
+          onChange={setChannel}
+          options={mergeCreatableOptions(
+            [["b2b", "B2B"], ["b2c", "B2C"]] as const,
+            lu?.revenue_channels,
+          )}
+          placeholder="Type or select channel…"
+          required
+        />
       </Field>
       <Field label="Start time"><input className={inputClass} type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} /></Field>
       <Field label="End time"><input className={inputClass} type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} /></Field>
@@ -1090,13 +1214,6 @@ type ReimbParseRow = {
   errors: string[];
 };
 
-const REIMB_TYPES = [
-  ["travel", "Travel"],
-  ["wifi", "Wifi"],
-  ["company_expense", "Company expense"],
-  ["other", "Other"],
-] as const;
-
 export function ExpenseExcelImport({
   onSingle,
   onBulkDone,
@@ -1105,6 +1222,11 @@ export function ExpenseExcelImport({
   onBulkDone?: () => void;
 }) {
   const qc = useQueryClient();
+  const { data: lu } = useLookups();
+  const categoryOptions = useMemo(
+    () => mergeCreatableOptions(CATS_OPS, lu?.expense_categories),
+    [lu?.expense_categories],
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [rows, setRows] = useState<ExpenseParseRow[] | null>(null);
@@ -1177,7 +1299,6 @@ export function ExpenseExcelImport({
       if (!cur.date) errors.push("Date is required");
       if (!cur.amount || Number(cur.amount) <= 0) errors.push("Amount must be positive");
       if (!cur.category) errors.push("Category is required");
-      else if (!CATS_OPS.some(([v]) => v === cur.category)) errors.push(`Unrecognized category '${cur.category}' — please confirm`);
       cur.errors = errors;
       next[idx] = cur;
       return next;
@@ -1246,10 +1367,14 @@ export function ExpenseExcelImport({
                       <input className={`${inputClass} h-8`} type="number" min="1" value={r.amount} onChange={(e) => updateRow(idx, { amount: e.target.value })} />
                     </td>
                     <td className="px-2 py-1.5">
-                      <select className={`${inputClass} h-8`} value={r.category} onChange={(e) => updateRow(idx, { category: e.target.value })}>
-                        {CATS_OPS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                        {!CATS_OPS.some(([v]) => v === r.category) ? <option value={r.category}>{r.category}</option> : null}
-                      </select>
+                      <CreatableSelect
+                        className={`${inputClass} h-8`}
+                        value={r.category}
+                        onChange={(category) => updateRow(idx, { category })}
+                        options={categoryOptions}
+                        placeholder="Type or select…"
+                        required
+                      />
                     </td>
                     <td className="px-2 py-1.5">
                       <input className={`${inputClass} h-8`} value={r.description || ""} onChange={(e) => updateRow(idx, { description: e.target.value })} />
@@ -1287,6 +1412,10 @@ export function ReimbExcelImport({
 }) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
+  const typeOptions = useMemo(
+    () => mergeCreatableOptions(REIMB_TYPES, lu?.reimb_types),
+    [lu?.reimb_types],
+  );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [rows, setRows] = useState<ReimbParseRow[] | null>(null);
@@ -1426,20 +1555,27 @@ export function ReimbExcelImport({
                 {rows.map((r, idx) => (
                   <tr key={r.row} className={r.errors.length ? "bg-warning/5" : ""}>
                     <td className="px-2 py-1.5">
-                      <select
+                      <CreatableSelect
                         className={`${inputClass} h-8`}
                         value={r.employee_id || ""}
-                        onChange={(e) => updateRow(idx, { employee_id: e.target.value })}
-                      >
-                        <option value="">{r.employee || "Select"}</option>
-                        {lu?.employees.map((e) => <option key={e.id} value={e.id}>{e.name}</option>)}
-                      </select>
+                        onChange={(employee_id) => updateRow(idx, { employee_id })}
+                        options={toOptions(lu?.employees)}
+                        emptyOption={r.employee || "Select"}
+                        allowCreate={false}
+                        placeholder="Type employee…"
+                        required
+                      />
                       {r.errors.length ? <p className="mt-0.5 text-[10px] text-warning">{r.errors.join(" · ")}</p> : null}
                     </td>
                     <td className="px-2 py-1.5">
-                      <select className={`${inputClass} h-8`} value={r.category} onChange={(e) => updateRow(idx, { category: e.target.value })}>
-                        {REIMB_TYPES.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-                      </select>
+                      <CreatableSelect
+                        className={`${inputClass} h-8`}
+                        value={r.category}
+                        onChange={(category) => updateRow(idx, { category })}
+                        options={typeOptions}
+                        placeholder="Type or select…"
+                        required
+                      />
                     </td>
                     <td className="px-2 py-1.5">
                       <input className={`${inputClass} h-8`} type="number" min="1" value={r.amount} onChange={(e) => updateRow(idx, { amount: e.target.value })} />

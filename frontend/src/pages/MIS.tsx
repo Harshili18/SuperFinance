@@ -8,7 +8,7 @@ import { delta, inr, pct } from "../lib/format";
 import { MoneyPie, COLORS } from "../components/Charts";
 import { PageHeader } from "../components/AppShell";
 import { DataTable } from "../components/DataTable";
-import { downloadExport } from "../components/FormKit";
+import { CreatableSelect, downloadExport } from "../components/FormKit";
 
 type Dash = {
   revenue: Kpi;
@@ -195,17 +195,21 @@ export function MIS() {
               {g.label}
             </button>
           ))}
-          <select
-            className="ml-auto h-7 rounded-full border border-border bg-card px-2 text-xs"
-            value={sort}
-            onChange={(e) => setSort(e.target.value)}
-            title="Sort segments"
-          >
-            <option value="profit_desc">Highest profit</option>
-            <option value="revenue_desc">Highest revenue</option>
-            <option value="margin_asc">Lowest margin</option>
-            <option value="loss_making">Loss-making only</option>
-          </select>
+          <div className="ml-auto w-44" title="Sort segments">
+            <CreatableSelect
+              className="h-7 rounded-full border border-border bg-card px-2 text-xs"
+              value={sort}
+              onChange={setSort}
+              options={[
+                { value: "profit_desc", label: "Highest profit" },
+                { value: "revenue_desc", label: "Highest revenue" },
+                { value: "margin_asc", label: "Lowest margin" },
+                { value: "loss_making", label: "Loss-making only" },
+              ]}
+              allowCreate={false}
+              placeholder="Sort…"
+            />
+          </div>
         </div>
 
         {expl ? (

@@ -9,7 +9,7 @@ import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/AppShell";
 import { KpiCard } from "../components/KpiCard";
 import { MoneyBars, Panel } from "../components/Charts";
-import { Chips, Pill } from "../components/FormKit";
+import { Chips, CreatableSelect, Pill } from "../components/FormKit";
 import {
   ExpenseExcelImport,
   ExpenseForm,
@@ -453,22 +453,23 @@ export function Expenses() {
               <p className="text-xs text-muted-foreground">Salary & reimbursements for the selected month</p>
               <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
                 <span className="font-medium">Month</span>
-                <select
-                  className="h-8 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15"
-                  value={activePayMonth}
-                  onChange={(e) => setPayMonth(e.target.value)}
-                  disabled={!payMonths.length}
-                >
-                  {payMonths.map((ym) => {
-                    const [y, m] = ym.split("-").map(Number);
-                    const label = new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
-                    return (
-                      <option key={ym} value={ym}>
-                        {label}
-                      </option>
-                    );
-                  })}
-                </select>
+                <div className="w-44">
+                  <CreatableSelect
+                    className="h-8 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15"
+                    value={activePayMonth}
+                    onChange={setPayMonth}
+                    options={payMonths.map((ym) => {
+                      const [y, m] = ym.split("-").map(Number);
+                      return {
+                        value: ym,
+                        label: new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" }),
+                      };
+                    })}
+                    allowCreate={false}
+                    disabled={!payMonths.length}
+                    placeholder="Month…"
+                  />
+                </div>
               </label>
             </div>
             <div className="grid gap-3 lg:grid-cols-3">
@@ -553,23 +554,24 @@ export function Expenses() {
                 </button>
                 <label className="flex items-center gap-2 text-xs text-muted-foreground">
                   <span className="font-medium">Month</span>
-                  <select
-                    className="h-8 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15"
-                    value={activeSubMonth}
-                    onChange={(e) => setSubMonth(e.target.value)}
-                    disabled={!subMonths.length}
-                  >
-                    {!subMonths.length ? <option value="">No months</option> : null}
-                    {subMonths.map((ym) => {
-                      const [y, m] = ym.split("-").map(Number);
-                      const label = new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" });
-                      return (
-                        <option key={ym} value={ym}>
-                          {label}
-                        </option>
-                      );
-                    })}
-                  </select>
+                  <div className="w-44">
+                    <CreatableSelect
+                      className="h-8 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15"
+                      value={activeSubMonth}
+                      onChange={setSubMonth}
+                      options={subMonths.map((ym) => {
+                        const [y, m] = ym.split("-").map(Number);
+                        return {
+                          value: ym,
+                          label: new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" }),
+                        };
+                      })}
+                      emptyOption={subMonths.length ? undefined : "No months"}
+                      allowCreate={false}
+                      disabled={!subMonths.length}
+                      placeholder="Month…"
+                    />
+                  </div>
                 </label>
               </div>
             </div>
