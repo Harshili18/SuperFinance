@@ -124,8 +124,21 @@ const BUCKETS = [
 
 const PERIODS = [
   { id: "month", label: "Month" },
-  { id: "camp", label: "Camp" },
+  { id: "category", label: "Category" },
 ];
+
+const BUCKET_CHART_LABELS: Record<string, string> = {
+  fixed: "Fixed",
+  reimbursement: "Reimbursements",
+  subscription: "AI / software",
+  diagnostic: "Diagnostic",
+  bio_ai: "Bio-AI",
+  consultations: "Consultations",
+  marketing: "Marketing",
+  camp: "Other camp",
+  events: "Events",
+  miscellaneous: "Miscellaneous",
+};
 
 const CAMP_CAT_LABELS: Record<string, string> = {
   diagnostic: "Diagnostic",
@@ -189,7 +202,7 @@ export function Expenses() {
     () => (periodIsMonth ? PERIODS.filter((p) => p.id !== "month") : PERIODS),
     [periodIsMonth],
   );
-  const activeGrain = periodIsMonth && grain === "month" ? "camp" : grain;
+  const activeGrain = periodIsMonth && grain === "month" ? "category" : grain;
 
   const selectBucket = (id: string) => {
     setBucket(id);
@@ -363,14 +376,14 @@ export function Expenses() {
   }, [bills, claims, campsData]);
   const showSpendChart = !(periodIsMonth && activeGrain === "month");
   const chart =
-    activeGrain === "camp"
-      ? (br?.by_camp || []).map((r) => {
-          const raw = r.label || r.key;
-          // Seed names look like "Mumbai — Vedika Retail"; drop the city prefix.
-          const parts = raw.split(/\s+[—–-]\s+/);
-          const label = parts.length >= 2 ? parts.slice(1).join(" — ").trim() : raw;
-          return { label, amount: r.amount };
-        })
+    activeGrain === "category"
+      ? Object.entries(BUCKET_CHART_LABELS)
+          .map(([key, label]) => ({
+            label,
+            amount: Number(br?.buckets?.[key] || 0),
+          }))
+          .filter((r) => r.amount > 0)
+          .sort((a, b) => b.amount - a.amount)
       : (br?.by_month || []).map((r) => {
           const m = /^(\d{4})-(\d{2})$/.exec(r.key);
           if (m) {
@@ -486,7 +499,7 @@ export function Expenses() {
                 data={chart}
                 height="fill"
                 showAllTicks={activeGrain === "month"}
-                labelsInside={activeGrain === "camp"}
+                labelsInside={activeGrain === "category"}
               />
             </div>
           </Panel>
