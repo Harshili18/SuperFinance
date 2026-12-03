@@ -1063,9 +1063,12 @@ def expense_breakdown(db: Session, f: Filters) -> dict:
 
     buckets = {
         "fixed": 0.0,
-        "salary": 0.0,
         "subscription": 0.0,
         "reimbursement": 0.0,
+        "diagnostic": 0.0,
+        "bio_ai": 0.0,
+        "consultations": 0.0,
+        "marketing": 0.0,
         "camp": 0.0,
         "events": 0.0,
         "miscellaneous": 0.0,

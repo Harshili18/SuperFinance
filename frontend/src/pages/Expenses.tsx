@@ -109,10 +109,13 @@ type Emp = { id: string; name: string; monthly_salary: number; department?: stri
 const BUCKETS = [
   { id: "all", label: "All" },
   { id: "fixed", label: "Fixed" },
-  { id: "salary", label: "Salary" },
   { id: "reimbursement", label: "Reimbursements" },
   { id: "subscription", label: "AI / software" },
-  { id: "camp", label: "Camp" },
+  { id: "diagnostic", label: "Diagnostic" },
+  { id: "bio_ai", label: "Bio-AI" },
+  { id: "consultations", label: "Consultations" },
+  { id: "marketing", label: "Marketing" },
+  { id: "camp", label: "Other camp" },
   { id: "events", label: "Events" },
   { id: "miscellaneous", label: "Miscellaneous" },
 ];
@@ -150,13 +153,17 @@ function prettyCampCategory(key: string): string {
 
 function bucketOf(e: Exp): string {
   const cat = (e.subcategory || e.category || "").toLowerCase();
-  if (cat === "salaries") return "salary";
+  if (cat === "salaries") return "fixed";
   if (["cursor", "claude", "figma", "software", "technology"].includes(cat)) return "subscription";
   if (["events", "event"].includes(cat)) return "events";
   if (["miscellaneous", "misc"].includes(cat) && !e.camp) return "miscellaneous";
+  if (["lab_partners", "diagnostic", "lab", "phlebotomist", "medical", "staffing"].includes(cat)) return "diagnostic";
+  if (cat === "metsights") return "bio_ai";
+  if (["doctors", "nutritionists"].includes(cat)) return "consultations";
+  if (["marketing", "marketing_materials"].includes(cat)) return "marketing";
   if (
     e.camp ||
-    ["lab_partners", "doctors", "nutritionists", "metsights", "travel", "food", "stay", "logistics"].includes(cat)
+    ["travel", "food", "stay", "logistics", "venue", "goodie_bags"].includes(cat)
   ) {
     return "camp";
   }
@@ -392,18 +399,13 @@ export function Expenses() {
       <div className={`mt-3 grid items-stretch gap-3 ${showSpendChart ? "lg:grid-cols-2" : ""}`}>
         <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
           <KpiCard className="h-full" label="Total" kpi={{ value: br?.total || 0 }} active={bucket === "all"} onClick={() => selectBucket("all")} />
-          <KpiCard className="h-full" label="Fixed" kpi={{ value: br?.buckets.fixed || 0 }} sub="Rent, office, insurance" active={bucket === "fixed"} onClick={() => selectBucket("fixed")} />
-          <KpiCard className="h-full" label="Salary" kpi={{ value: br?.buckets.salary || 0 }} active={bucket === "salary"} onClick={() => selectBucket("salary")} />
+          <KpiCard className="h-full" label="Fixed" kpi={{ value: br?.buckets.fixed || 0 }} sub="Salary, rent, office, insurance" active={bucket === "fixed"} onClick={() => selectBucket("fixed")} />
           <KpiCard className="h-full" label="Reimbursements" kpi={{ value: br?.buckets.reimbursement || 0 }} active={bucket === "reimbursement"} onClick={() => selectBucket("reimbursement")} />
           <KpiCard className="h-full" label="AI / software" kpi={{ value: br?.buckets.subscription || 0 }} sub="Cursor, Claude, Figma" active={bucket === "subscription"} onClick={() => selectBucket("subscription")} />
-          <KpiCard
-            className="h-full"
-            label="Camp costs"
-            kpi={{ value: br?.buckets.camp || 0 }}
-            sub="Metsights, clinicians, lab partners"
-            active={bucket === "camp"}
-            onClick={() => selectBucket("camp")}
-          />
+          <KpiCard className="h-full" label="Diagnostic" kpi={{ value: br?.buckets.diagnostic || 0 }} sub="Lab partners, phlebo, panels" active={bucket === "diagnostic"} onClick={() => selectBucket("diagnostic")} />
+          <KpiCard className="h-full" label="Bio-AI" kpi={{ value: br?.buckets.bio_ai || 0 }} sub="Metsights reports" active={bucket === "bio_ai"} onClick={() => selectBucket("bio_ai")} />
+          <KpiCard className="h-full" label="Consultations" kpi={{ value: br?.buckets.consultations || 0 }} sub="Doctors, nutritionists" active={bucket === "consultations"} onClick={() => selectBucket("consultations")} />
+          <KpiCard className="h-full" label="Marketing" kpi={{ value: br?.buckets.marketing || 0 }} sub="Ads, materials" active={bucket === "marketing"} onClick={() => selectBucket("marketing")} />
           <KpiCard className="h-full" label="Events" kpi={{ value: br?.buckets.events || 0 }} sub="HR meetup, tech exhibitions" active={bucket === "events"} onClick={() => selectBucket("events")} />
           <KpiCard className="h-full" label="Miscellaneous" kpi={{ value: br?.buckets.miscellaneous || 0 }} sub="Team lunch, sports day" active={bucket === "miscellaneous"} onClick={() => selectBucket("miscellaneous")} />
         </div>
@@ -433,20 +435,24 @@ export function Expenses() {
         <Chips value={bucket} onChange={selectBucket} options={BUCKETS} />
         {bucket === "camp" ? (
           <p className="mt-2 text-xs text-muted-foreground">
-            One row per camp with total cost. Expand a camp for diagnostic, stay, travel, phlebo and other line items.
+            Remaining camp ops (travel, stay, food, venue). Diagnostic, Bio-AI, consultations and marketing are in their own cards.
           </p>
         ) : null}
 
-        {(bucket === "all" || bucket === "salary" || bucket === "reimbursement") ? (
+        {(bucket === "all" || bucket === "fixed" || bucket === "reimbursement") ? (
           <div className="mt-3">
-            <p className="mb-2.5 text-xs text-muted-foreground">Salary & reimbursements for the selected period</p>
+            <p className="mb-2.5 text-xs text-muted-foreground">
+              {bucket === "fixed"
+                ? "Salary and other fixed costs for the selected period"
+                : "Salary & reimbursements for the selected period"}
+            </p>
             <div className="grid gap-3 lg:grid-cols-3">
-              {bucket === "all" || bucket === "salary" ? (
-                <section className={`surface-card p-3.5 md:p-4 ${bucket === "salary" ? "lg:col-span-3" : "lg:col-span-1"}`}>
+              {bucket === "all" || bucket === "fixed" ? (
+                <section className={`surface-card p-3.5 md:p-4 ${bucket === "fixed" ? "lg:col-span-3" : "lg:col-span-1"}`}>
                   <div className="mb-2.5 flex items-center justify-between gap-3">
                     <div>
                       <h2 className="text-sm font-semibold tracking-tight">Salary by employee</h2>
-                      <p className="text-xs text-muted-foreground">Posted payroll for the selected period</p>
+                      <p className="text-xs text-muted-foreground">Posted payroll (included in Fixed)</p>
                     </div>
                     <button className="btn-secondary h-8 text-xs" onClick={() => postPayroll.mutate()} disabled={postPayroll.isPending}>
                       {postPayroll.isPending ? "Posting…" : "Post this month"}
@@ -535,10 +541,28 @@ export function Expenses() {
           </section>
         ) : null}
 
-        {bucket === "fixed" || bucket === "events" || bucket === "miscellaneous" ? (
+        {bucket === "fixed" ||
+        bucket === "events" ||
+        bucket === "miscellaneous" ||
+        bucket === "diagnostic" ||
+        bucket === "bio_ai" ||
+        bucket === "consultations" ||
+        bucket === "marketing" ? (
           <section className="surface-card mt-3 p-3.5 md:p-4">
             <h2 className="mb-0.5 text-sm font-semibold tracking-tight">
-              {bucket === "fixed" ? "Fixed costs" : bucket === "events" ? "Events" : "Miscellaneous"}
+              {bucket === "fixed"
+                ? "Fixed costs"
+                : bucket === "events"
+                  ? "Events"
+                  : bucket === "diagnostic"
+                    ? "Diagnostic costs"
+                    : bucket === "bio_ai"
+                      ? "Bio-AI (Metsights) costs"
+                      : bucket === "consultations"
+                        ? "Consultation costs"
+                        : bucket === "marketing"
+                          ? "Marketing costs"
+                          : "Miscellaneous"}
             </h2>
             <p className="mb-2.5 text-xs text-muted-foreground">
               Line items that make up this KPI for the selected period
@@ -559,6 +583,11 @@ export function Expenses() {
                   render: (r) => String(r.description || "—"),
                 },
                 {
+                  key: "camp",
+                  label: "Camp",
+                  render: (r) => (r.camp ? campDisplayName(String(r.camp)) : "—"),
+                },
+                {
                   key: "amount",
                   label: "Amount",
                   align: "right",
@@ -571,7 +600,7 @@ export function Expenses() {
 
         {bucket === "camp" ? (
           <div className="mt-3">
-            <h2 className="mb-2 text-sm font-semibold">Camp costs</h2>
+            <h2 className="mb-2 text-sm font-semibold">Other camp costs</h2>
             {!campCostRows.length ? (
               <div className="rounded-2xl border border-dashed border-border bg-surface-soft px-4 py-8 text-center text-sm text-muted-foreground">
                 No camp costs in this period yet.

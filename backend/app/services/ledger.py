@@ -257,6 +257,10 @@ CAMP_EXPENSE_CATS = (
     "logistics", "lab_partners", "doctors", "nutritionists", "metsights", "miscellaneous",
     "venue", "diagnostic", "phlebotomist", "staffing", "medical", "lab",
 )
+DIAGNOSTIC_CATS = ("lab_partners", "diagnostic", "lab", "phlebotomist", "medical", "staffing")
+BIO_AI_CATS = ("metsights",)
+CONSULTATION_CATS = ("doctors", "nutritionists")
+MARKETING_CATS = ("marketing", "marketing_materials")
 FIXED_EXPENSE_CATS = ("rent", "insurance", "office", "communication", "accounting", "legal")
 SUBSCRIPTION_CATS = ("software", "cursor", "claude", "figma", "technology")
 SUBSCRIPTION_TOOLS = ("cursor", "claude", "figma")
@@ -265,8 +269,10 @@ SUBSCRIPTION_TOOLS = ("cursor", "claude", "figma")
 def expense_bucket(txn_type: str | None, category: str | None, subcategory: str | None, camp_id: str | None) -> str:
     cat = (category or "").lower()
     sub = (subcategory or "").lower()
-    if txn_type == "payroll" or cat == "salaries":
-        return "salary"
+    key = sub or cat
+    # Salary rolls into fixed costs
+    if txn_type == "payroll" or cat == "salaries" or key == "salaries":
+        return "fixed"
     if txn_type == "reimbursement" or cat in {"reimbursements", "monthly"}:
         return "reimbursement"
     if sub in SUBSCRIPTION_TOOLS or cat in SUBSCRIPTION_TOOLS or cat in SUBSCRIPTION_CATS:
@@ -276,6 +282,14 @@ def expense_bucket(txn_type: str | None, category: str | None, subcategory: str 
     # Company misc (team lunch, sports day) — camp misc still rolls into camp when camp_id is set
     if cat in {"miscellaneous", "misc"} and not camp_id:
         return "miscellaneous"
+    if key in DIAGNOSTIC_CATS or cat in DIAGNOSTIC_CATS:
+        return "diagnostic"
+    if key in BIO_AI_CATS or cat in BIO_AI_CATS:
+        return "bio_ai"
+    if key in CONSULTATION_CATS or cat in CONSULTATION_CATS:
+        return "consultations"
+    if key in MARKETING_CATS or cat in MARKETING_CATS:
+        return "marketing"
     if camp_id or cat in CAMP_EXPENSE_CATS:
         return "camp"
     if cat in FIXED_EXPENSE_CATS:
