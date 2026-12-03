@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useState } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AppShell } from "./components/AppShell";
-import { FilterCtx, type FilterState } from "./lib/filters";
+import { FilterCtx, defaultFilters, type FilterState } from "./lib/filters";
 import { Landing } from "./pages/Landing";
 import { Login } from "./pages/Login";
 import { Overview } from "./pages/Overview";
@@ -23,7 +23,7 @@ import { MIS } from "./pages/MIS";
 const qc = new QueryClient({ defaultOptions: { queries: { retry: 1, refetchOnWindowFocus: false } } });
 
 export default function App() {
-  const [filters, setFilters] = useState<FilterState>({ period: "year" });
+  const [filters, setFilters] = useState<FilterState>(() => defaultFilters("year"));
   return (
     <QueryClientProvider client={qc}>
       <FilterCtx.Provider value={{ filters, setFilters }}>

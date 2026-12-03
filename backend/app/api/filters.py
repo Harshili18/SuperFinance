@@ -8,6 +8,9 @@ from app.services.finance import Filters
 
 
 def period_bounds(period: str, date_from: date | None, date_to: date | None) -> tuple[date | None, date | None]:
+    """Prefer explicit dates when both are provided (UI period type + start/end)."""
+    if date_from and date_to:
+        return date_from, date_to
     today = date.today()
     if period == "custom":
         return date_from, date_to
@@ -25,6 +28,9 @@ def period_bounds(period: str, date_from: date | None, date_to: date | None) -> 
     if period == "quarter":
         q = (today.month - 1) // 3
         start = date(today.year, q * 3 + 1, 1)
+        return start, today
+    if period == "half":
+        start = date(today.year, 1 if today.month <= 6 else 7, 1)
         return start, today
     if period == "year":
         return date(today.year, 1, 1), today
