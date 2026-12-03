@@ -194,7 +194,6 @@ export function Expenses() {
   });
   const bills = exp?.items || [];
   const claims = reimb?.items || [];
-  const subscriptions = br?.subscriptions || [];
   const periodClaims = useMemo(() => {
     const from = filters.date_from || "";
     const to = filters.date_to || "";
@@ -204,6 +203,7 @@ export function Expenses() {
       return c.status !== "rejected";
     });
   }, [claims, filters.date_from, filters.date_to]);
+  const subscriptions = br?.subscriptions || [];
   const payMonths = useMemo(() => {
     const keys = new Set<string>();
     for (const s of br?.salary_by_employee || []) {
@@ -218,12 +218,22 @@ export function Expenses() {
     for (const c of periodClaims) {
       if (c.date?.length >= 7) keys.add(c.date.slice(0, 7));
     }
+    for (const s of subscriptions) {
+      if (s.date?.length >= 7) keys.add(s.date.slice(0, 7));
+    }
     if (!keys.size) {
       const anchor = filters.date_to || filters.date_from || new Date().toISOString().slice(0, 10);
       keys.add(anchor.slice(0, 7));
     }
     return Array.from(keys).sort().reverse();
-  }, [br?.salary_by_employee, br?.reimbursements_by_employee, periodClaims, filters.date_from, filters.date_to]);
+  }, [
+    br?.salary_by_employee,
+    br?.reimbursements_by_employee,
+    periodClaims,
+    subscriptions,
+    filters.date_from,
+    filters.date_to,
+  ]);
   const activePayMonth = payMonth && payMonths.includes(payMonth) ? payMonth : payMonths[0] || "";
   const postPayroll = useMutation({
     mutationFn: () => {
@@ -299,6 +309,13 @@ export function Expenses() {
   const monthClaims = useMemo(
     () => periodClaims.filter((c) => !activePayMonth || c.date.startsWith(activePayMonth)),
     [periodClaims, activePayMonth],
+  );
+  const filteredSubscriptions = useMemo(
+    () =>
+      activePayMonth
+        ? subscriptions.filter((s) => s.date.startsWith(activePayMonth))
+        : subscriptions,
+    [subscriptions, activePayMonth],
   );
   const bucketExpenseRows = useMemo(() => {
     const rows = bucket === "all" ? bills : bills.filter((e) => bucketOf(e) === bucket);
@@ -587,6 +604,27 @@ export function Expenses() {
                 <p className="mt-0.5 text-xs text-muted-foreground">Cursor, Claude, Figma — add any other tool as an expense</p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
+                {bucket === "subscription" ? (
+                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
+                    <span className="font-medium">Month</span>
+                    <select
+                      className="h-8 w-44 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15 disabled:opacity-50"
+                      value={activePayMonth}
+                      onChange={(e) => setPayMonth(e.target.value)}
+                      disabled={!payMonths.length}
+                      aria-label="Subscription month"
+                    >
+                      {payMonths.map((ym) => {
+                        const [y, m] = ym.split("-").map(Number);
+                        return (
+                          <option key={ym} value={ym}>
+                            {new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" })}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </label>
+                ) : null}
                 <button
                   type="button"
                   className={open === "subscription" ? "btn-primary h-8 text-xs" : "btn-secondary h-8 text-xs"}
@@ -602,8 +640,12 @@ export function Expenses() {
               </div>
             ) : null}
             <DataTable
-              rows={subscriptions as unknown as Record<string, unknown>[]}
-              empty="No subscriptions yet. Use Add subscription to add Cursor, Claude or Figma."
+              rows={filteredSubscriptions as unknown as Record<string, unknown>[]}
+              empty={
+                subscriptions.length
+                  ? "No subscriptions in this month."
+                  : "No subscriptions yet. Use Add subscription to add Cursor, Claude or Figma."
+              }
               columns={[
                 { key: "date", label: "Date" },
                 { key: "tool", label: "Tool" },
