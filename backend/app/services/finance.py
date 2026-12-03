@@ -284,7 +284,18 @@ def group_sum(db: Session, f: Filters, types: list[str], group) -> list[dict]:
     stmt = select(group, func.coalesce(func.sum(Transaction.net_amount), 0).label("total"))
     stmt = apply_dims(stmt, f).where(Transaction.txn_type.in_(types)).group_by(group)
     rows = db.execute(stmt).all()
-    return [{"key": r[0] or "unassigned", "amount": money(D(r[1]))} for r in rows]
+    # Resolve ledger account codes to human-readable names when grouping by account_code
+    names: dict[str, str] = {}
+    if group is Transaction.account_code:
+        names = {a.code: a.name for a in db.scalars(select(Account).where(Account.org_id == f.org_id)).all()}
+    out = []
+    for r in rows:
+        key = r[0] or "unassigned"
+        item = {"key": key, "amount": money(D(r[1]))}
+        if names:
+            item["label"] = names.get(key, "Unassigned" if key == "unassigned" else key)
+        out.append(item)
+    return out
 
 
 def monthly_series(db: Session, f: Filters, types: list[str]) -> list[dict]:
@@ -320,7 +331,15 @@ def pnl(db: Session, f: Filters) -> dict:
         )
         .group_by(Transaction.account_code)
     )
-    opex_rows = [{"key": r[0] or "unassigned", "amount": money(D(r[1]))} for r in db.execute(stmt).all()]
+    account_names = {a.code: a.name for a in db.scalars(select(Account).where(Account.org_id == f.org_id)).all()}
+    opex_rows = []
+    for r in db.execute(stmt).all():
+        key = r[0] or "unassigned"
+        opex_rows.append({
+            "key": key,
+            "label": account_names.get(key, "Unassigned" if key == "unassigned" else key),
+            "amount": money(D(r[1])),
+        })
     return {
         "revenue_lines": group_sum(db, f, ["revenue"], Transaction.account_code),
         "total_revenue": money(total_rev),

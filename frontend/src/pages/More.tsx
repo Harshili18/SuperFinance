@@ -4,6 +4,7 @@ import {
   ArrowDownRight,
   ArrowUpRight,
   BarChart3,
+  Check,
   Download,
   FileDown,
   Mail,
@@ -695,41 +696,78 @@ export function Reports() {
               </div>
 
               <div className="border-t border-border/70">
-                <PnLLine label="Operating CF" value={cf.operating_cash_flow} tone />
-                <PnLLine label="Receivables (not cash)" value={cf.receivables} />
-                <PnLLine label="Payables (not cash)" value={cf.payables} />
+                <PnLLine label="Net cash from operations" value={cf.operating_cash_flow} tone />
+                <PnLLine label="Receivables outstanding" value={cf.receivables} />
+                <PnLLine label="Payables outstanding" value={cf.payables} />
               </div>
 
               {cf.by_account?.length ? (
-                <div className="mt-3 space-y-1">
-                  <p className="text-[11px] font-medium text-muted-foreground">Cash &amp; bank by account</p>
-                  {cf.by_account.map((a) => (
-                    <div key={a.account_code} className="flex justify-between text-xs">
-                      <span className="text-muted-foreground">{a.account_name} ({a.kind})</span>
-                      <span className="num font-semibold">{inr(a.balance, false)}</span>
-                    </div>
-                  ))}
+                <div className="mt-4 border-t border-border/70 pt-3">
+                  <p className="mb-1 text-[11px] font-medium text-muted-foreground">Where the cash sits</p>
+                  <div className="divide-y divide-border/60">
+                    {cf.by_account.map((a) => {
+                      const kindLabel = a.kind === "bank" ? "Bank account" : a.kind === "cash" ? "Cash account" : a.kind;
+                      const showKind = a.account_name.trim().toLowerCase() !== a.kind.trim().toLowerCase();
+                      return (
+                        <div key={a.account_code} className="flex items-center justify-between gap-3 py-2.5">
+                          <div className="min-w-0">
+                            <p className="truncate text-sm text-foreground">{a.account_name}</p>
+                            {showKind ? (
+                              <p className="text-[11px] text-muted-foreground">{kindLabel}</p>
+                            ) : null}
+                          </div>
+                          <span className="num shrink-0 text-sm font-semibold tracking-tight">{inr(a.balance, false)}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               ) : null}
 
-              <p className="mt-3 rounded-xl bg-surface-soft px-3 py-2 text-[11px] text-muted-foreground">
-                Reconciliation: {cf.reconciliation.formula}
-                {cf.reconciliation.checks_out ? " · checks out" : ""}
-              </p>
-              {cf.burn_definition ? <p className="mt-1 text-[10px] text-muted-foreground">{cf.burn_definition}</p> : null}
+              <div className="mt-3 rounded-2xl bg-surface-soft px-3.5 py-3">
+                <div className="mb-2.5 flex items-center justify-between gap-2">
+                  <p className="text-[11px] font-medium text-muted-foreground">Cash bridge</p>
+                  {cf.reconciliation.checks_out ? (
+                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-positive">
+                      <Check className="size-3" strokeWidth={2.5} />
+                      Balanced
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-medium text-negative">Doesn’t balance</span>
+                  )}
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="text-muted-foreground">Opening</span>
+                    <span className="num font-medium">{inr(cf.reconciliation.opening, false)}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="text-positive">+ Inflows</span>
+                    <span className="num font-medium text-positive">+{inr(Math.abs(cf.reconciliation.plus_inflows), false)}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-3 text-xs">
+                    <span className="text-negative">− Outflows</span>
+                    <span className="num font-medium text-negative">−{inr(Math.abs(cf.reconciliation.minus_outflows), false)}</span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between gap-3 border-t border-border/70 pt-2 text-xs">
+                    <span className="font-medium text-foreground">Closing</span>
+                    <span className="num font-semibold">{inr(cf.reconciliation.equals_closing, false)}</span>
+                  </div>
+                </div>
+              </div>
 
               {cf.monthly?.length ? (
                 <div className="mt-4">
-                  <p className="mb-2 text-[11px] font-medium text-muted-foreground">Monthly cash flow</p>
+                  <p className="mb-2 text-[11px] font-medium text-muted-foreground">Monthly net cash</p>
                   <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                     {cf.monthly.map((m) => (
-                      <div
-                        key={m.month}
-                        className="rounded-xl bg-surface-soft px-3 py-2.5"
-                      >
+                      <div key={m.month} className="rounded-xl bg-surface-soft px-3 py-2.5">
                         <p className="text-[11px] text-muted-foreground">{m.month}</p>
                         <p className={`num mt-0.5 text-sm font-semibold tracking-tight ${m.net < 0 ? "text-negative" : "text-positive"}`}>
                           {inr(m.net, false)}
+                        </p>
+                        <p className="mt-1 text-[10px] text-muted-foreground">
+                          In {inr(m.inflows, false)} · Out {inr(m.outflows, false)}
                         </p>
                       </div>
                     ))}
