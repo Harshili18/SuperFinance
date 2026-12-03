@@ -446,7 +446,7 @@ export function Expenses() {
       ) : null}
       <div
         className={`mt-3 grid items-stretch gap-3 ${
-          showSpendChart ? "lg:grid-cols-[minmax(0,1fr)_minmax(200px,260px)] xl:grid-cols-[minmax(0,1fr)_minmax(220px,300px)]" : ""
+          showSpendChart ? "lg:grid-cols-[2fr_1fr]" : ""
         }`}
       >
         <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
