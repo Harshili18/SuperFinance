@@ -8,7 +8,7 @@ import { PageHeader } from "../components/AppShell";
 import { DataTable } from "../components/DataTable";
 import { KpiCard } from "../components/KpiCard";
 import { CampTravellerForm, ExpenseForm, RevenueForm } from "../components/MoneyForms";
-import { Chips, Pill, Section } from "../components/FormKit";
+import { Chips, Pill, Section, labelizeOption } from "../components/FormKit";
 
 type Claim = {
   id: string;
@@ -29,6 +29,7 @@ type Traveller = {
   travel: number;
   food: number;
   other: number;
+  categories?: Record<string, number>;
   total: number;
   status: string;
 };
@@ -306,7 +307,7 @@ export function CampDetail() {
       ) : null}
 
       {tab === "overview" || tab === "staff" ? (
-        <Section title="Team on this camp" hint="Stay, travel and food — camp reimbursements" actions={<span className="num text-sm font-semibold">{inr(data.camp_reimb_total || 0, false)}</span>}>
+        <Section title="Team on this camp" hint="Camp reimbursements — food, travel, stay and other on-site spend" actions={<span className="num text-sm font-semibold">{inr(data.camp_reimb_total || 0, false)}</span>}>
           {(data.travellers || []).length ? (
             <div className="space-y-2">
               {data.travellers.map((t) => {
@@ -314,12 +315,15 @@ export function CampDetail() {
                 const claims = (data.camp_claims || []).filter(
                   (c) => c.employee_id === t.employee_id || (!c.employee_id && c.employee === t.employee),
                 );
-                const breakdown = [
-                  t.stay ? `Stay ${inr(t.stay, false)}` : null,
-                  t.travel ? `Travel ${inr(t.travel, false)}` : null,
-                  t.food ? `Food ${inr(t.food, false)}` : null,
-                  t.other ? `Other ${inr(t.other, false)}` : null,
-                ].filter(Boolean);
+                const categoryEntries = Object.entries(t.categories || {}).filter(([, amount]) => amount > 0);
+                const breakdown = categoryEntries.length
+                  ? categoryEntries.map(([cat, amount]) => `${labelizeOption(cat)} ${inr(amount, false)}`)
+                  : [
+                      t.stay ? `Stay ${inr(t.stay, false)}` : null,
+                      t.travel ? `Travel ${inr(t.travel, false)}` : null,
+                      t.food ? `Food ${inr(t.food, false)}` : null,
+                      t.other ? `Other ${inr(t.other, false)}` : null,
+                    ].filter(Boolean);
                 return (
                   <div key={t.employee_id} className="overflow-hidden rounded-xl bg-surface-soft">
                     <button
@@ -328,9 +332,14 @@ export function CampDetail() {
                       onClick={() => setExpandedTraveller(open ? null : t.employee_id)}
                       aria-expanded={open}
                     >
-                      <div className="flex min-w-0 items-center gap-2">
-                        <span className={`text-xs text-muted-foreground transition ${open ? "rotate-90" : ""}`}>▸</span>
-                        <p className="truncate text-sm font-semibold">{t.employee}</p>
+                      <div className="min-w-0">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className={`text-xs text-muted-foreground transition ${open ? "rotate-90" : ""}`}>▸</span>
+                          <p className="truncate text-sm font-semibold">{t.employee}</p>
+                        </div>
+                        {!open && breakdown.length ? (
+                          <p className="mt-0.5 truncate pl-5 text-[11px] text-muted-foreground">{breakdown.join(" · ")}</p>
+                        ) : null}
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         <Pill tone="camp">Camp</Pill>
@@ -348,7 +357,11 @@ export function CampDetail() {
                             rows={claims as unknown as Record<string, unknown>[]}
                             empty=""
                             columns={[
-                              { key: "category", label: "For" },
+                              {
+                                key: "category",
+                                label: "For",
+                                render: (r) => labelizeOption(String(r.category || "other")),
+                              },
                               { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
                               { key: "status", label: "Status" },
                               {

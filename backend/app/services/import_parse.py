@@ -120,7 +120,7 @@ def normalize_reimb_type(raw: str) -> tuple[str, bool]:
     if key in REIMB_TYPE_ALIASES:
         return REIMB_TYPE_ALIASES[key], True
     slug = re.sub(r"[^a-z0-9]+", "_", key).strip("_") or "other"
-    known = slug in {"travel", "wifi", "company_expense", "other"}
+    known = slug in {"travel", "wifi", "company_expense", "other", "stay", "food"}
     return slug, known
 
 

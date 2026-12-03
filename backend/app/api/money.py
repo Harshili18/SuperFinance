@@ -411,6 +411,12 @@ def create_reimb(body: ReimbursementIn, db: Session = Depends(get_db), user: Use
             data["period_year"] = body.claim_date.year
             data["period_month"] = body.claim_date.month
     data["kind"] = kind
+    if kind == "camp" and data.get("camp_id"):
+        camp = db.get(Camp, data["camp_id"])
+        if not camp or camp.org_id != user.org_id:
+            raise HTTPException(400, "Camp not found.")
+        if not data.get("client_id"):
+            data["client_id"] = camp.client_id
     # Allow custom types (e.g. "Flat rent" → flat_rent)
     data["category"], _ = normalize_reimb_type(data.get("category") or "other")
     if kind == "camp" and not data.get("description"):

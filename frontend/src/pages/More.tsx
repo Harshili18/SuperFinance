@@ -214,7 +214,6 @@ export function Invoices() {
           { key: "date", label: "Date" },
           { key: "due_date", label: "Due" },
           { key: "total", label: "Total", align: "right", render: (r) => inr(Number(r.total), false) },
-          { key: "outstanding", label: "Due", align: "right", render: (r) => inr(Number(r.outstanding), false) },
           { key: "status", label: "Status" },
           {
             key: "actions",

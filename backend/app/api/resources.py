@@ -192,10 +192,13 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
     for r in camp_claims:
         row = buckets.setdefault(r.employee_id, {
             "employee_id": r.employee_id, "employee": names.get(r.employee_id, "Staff"),
-            "stay": 0, "travel": 0, "food": 0, "other": 0, "total": 0, "status": r.status,
+            "stay": 0, "travel": 0, "food": 0, "other": 0, "categories": {}, "total": 0, "status": r.status,
         })
-        cat = r.category if r.category in {"stay", "travel", "food"} else "other"
-        row[cat] = row.get(cat, 0) + float(r.amount)
+        cat = (r.category or "other").strip() or "other"
+        legacy = cat if cat in {"stay", "travel", "food"} else "other"
+        row[legacy] = row.get(legacy, 0) + float(r.amount)
+        cats = row["categories"]
+        cats[cat] = cats.get(cat, 0) + float(r.amount)
         row["total"] += float(r.amount)
 
     def _claim(r: Reimbursement) -> dict:

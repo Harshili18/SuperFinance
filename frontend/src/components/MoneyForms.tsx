@@ -48,6 +48,8 @@ export type ReimbSeed = {
   category?: string;
   amount?: string;
   date?: string;
+  camp_id?: string | null;
+  camp_expense_type?: string;
 };
 
 const CATS_CAMP: [string, string][] = [
@@ -88,6 +90,13 @@ const REIMB_TYPES: [string, string][] = [
   ["company_expense", "Company expense"],
   ["other", "Other"],
 ];
+const CAMP_REIMB_TYPES: [string, string][] = [
+  ["food", "Food"],
+  ["travel", "Travel"],
+  ["stay", "Stay"],
+  ["other", "Other"],
+];
+const CAMP_TYPE_PREFIX = "camp:";
 
 export function ExpenseForm({
   campId,
@@ -1260,36 +1269,63 @@ export function SubscriptionForm({ onDone }: { onDone?: () => void }) {
 export function MonthlyClaimForm({ onDone, seed }: { onDone?: () => void; seed?: ReimbSeed | null }) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
-  const typeOptions = useMemo(
-    () => mergeCreatableOptions(REIMB_TYPES, lu?.reimb_types),
-    [lu?.reimb_types],
+  const typeOptions = useMemo(() => {
+    const monthly = mergeCreatableOptions(REIMB_TYPES, lu?.reimb_types);
+    const camps = (lu?.camps || []).map((c) => ({
+      value: `${CAMP_TYPE_PREFIX}${c.id}`,
+      label: `Camp · ${c.name}`,
+    }));
+    return camps.length ? [...monthly, ...camps] : monthly;
+  }, [lu?.reimb_types, lu?.camps]);
+  const campExpenseOptions = useMemo(
+    () => mergeCreatableOptions(CAMP_REIMB_TYPES, ["food", "travel", "stay", "other"]),
+    [],
   );
   const [emp, setEmp] = useState(seed?.employee_id || "");
   const [amount, setAmount] = useState(seed?.amount || "");
   const [date, setDate] = useState(seed?.date || new Date().toISOString().slice(0, 10));
-  const [category, setCategory] = useState(seed?.category || "travel");
+  const [category, setCategory] = useState(
+    seed?.camp_id ? `${CAMP_TYPE_PREFIX}${seed.camp_id}` : seed?.category || "travel",
+  );
+  const [campExpenseType, setCampExpenseType] = useState(seed?.camp_expense_type || "food");
 
   useEffect(() => {
     if (!seed) return;
     if (seed.employee_id) setEmp(seed.employee_id);
     if (seed.amount != null) setAmount(String(seed.amount));
     if (seed.date) setDate(seed.date);
-    if (seed.category) setCategory(seed.category);
+    if (seed.camp_id) setCategory(`${CAMP_TYPE_PREFIX}${seed.camp_id}`);
+    else if (seed.category) setCategory(seed.category);
+    if (seed.camp_expense_type) setCampExpenseType(seed.camp_expense_type);
   }, [seed]);
+
+  const isCamp = category.startsWith(CAMP_TYPE_PREFIX);
+  const campId = isCamp ? category.slice(CAMP_TYPE_PREFIX.length) : null;
 
   const mut = useMutation({
     mutationFn: () =>
       api("/reimbursements", {
         method: "POST",
-        body: JSON.stringify({
-          employee_id: emp,
-          claim_date: date,
-          kind: "monthly",
-          category,
-          amount: Number(amount),
-          period_year: Number(date.slice(0, 4)),
-          period_month: Number(date.slice(5, 7)),
-        }),
+        body: JSON.stringify(
+          isCamp
+            ? {
+                employee_id: emp,
+                claim_date: date,
+                kind: "camp",
+                camp_id: campId,
+                category: campExpenseType,
+                amount: Number(amount),
+              }
+            : {
+                employee_id: emp,
+                claim_date: date,
+                kind: "monthly",
+                category,
+                amount: Number(amount),
+                period_year: Number(date.slice(0, 4)),
+                period_month: Number(date.slice(5, 7)),
+              },
+        ),
       }),
     onSuccess: () => {
       qc.invalidateQueries();
@@ -1315,13 +1351,30 @@ export function MonthlyClaimForm({ onDone, seed }: { onDone?: () => void; seed?:
             value={category}
             onChange={setCategory}
             options={typeOptions}
-            placeholder="e.g. Travel or Flat rent"
+            allowCreate={!isCamp}
+            placeholder="Travel, Wifi, or a camp…"
             required
           />
         </Field>
+        {isCamp ? (
+          <Field label="Camp expense type">
+            <CreatableSelect
+              value={campExpenseType}
+              onChange={setCampExpenseType}
+              options={campExpenseOptions}
+              placeholder="Food, travel, stay…"
+              required
+            />
+          </Field>
+        ) : null}
         <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
-        <Field label="Month"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label={isCamp ? "Date" : "Month"}><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
       </div>
+      {isCamp ? (
+        <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">
+          Camp claims show under Team on this camp on the camp details page.
+        </p>
+      ) : null}
       {mut.isError ? <p className="text-sm text-sf-accent md:col-span-3">{(mut.error as Error).message}</p> : null}
     </PanelForm>
   );
