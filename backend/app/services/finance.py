@@ -1082,7 +1082,9 @@ def expense_breakdown(db: Session, f: Filters) -> dict:
     for txn_type, category, subcategory, camp_id, _emp, month, total in rows:
         amt = money(D(total))
         bucket = expense_bucket(txn_type, category, subcategory, camp_id)
-        buckets[bucket] = buckets.get(bucket, 0) + amt
+        # Reimbursement KPI is filled from the claims table below (includes unpaid).
+        if bucket != "reimbursement":
+            buckets[bucket] = buckets.get(bucket, 0) + amt
         if month:
             by_month[month] = by_month.get(month, 0) + amt
             year = month[:4]
@@ -1182,6 +1184,7 @@ def expense_breakdown(db: Session, f: Filters) -> dict:
             row["pending"] += amt
     for row in reimb_by_emp.values():
         row["status"] = "pending" if row["pending"] > 0 else "paid"
+    buckets["reimbursement"] = round(sum(float(r["total"]) for r in reimb_by_emp.values()), 2)
 
     sub_stmt = select(Expense).where(
         Expense.org_id == f.org_id,

@@ -74,9 +74,7 @@ def _ensure_coa(db) -> None:
 
 
 def _ensure_columns() -> None:
-    """SQLite create_all does not add new columns on existing tables."""
-    if engine.dialect.name != "sqlite":
-        return
+    """create_all does not add new columns on existing tables — patch them for SQLite and Postgres."""
     try:
         _ensure_columns_inner()
     except Exception as exc:
@@ -94,17 +92,38 @@ def _ensure_columns_inner() -> None:
         ("expenses", "end_date", "ALTER TABLE expenses ADD COLUMN end_date DATE"),
         ("transactions", "subcategory", "ALTER TABLE transactions ADD COLUMN subcategory VARCHAR(80)"),
     ]
+    dialect = engine.dialect.name
     with engine.begin() as conn:
-        tables = {r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
-        for table, col, ddl in stmts:
-            if table not in tables:
-                continue
-            existing = {r[1] for r in conn.execute(text(f"PRAGMA table_info({table})"))}
-            if col not in existing:
-                conn.execute(text(ddl))
-        if "reimbursements" in tables:
-            conn.execute(text("UPDATE reimbursements SET kind = 'camp' WHERE camp_id IS NOT NULL"))
-            conn.execute(text("UPDATE reimbursements SET kind = 'monthly' WHERE camp_id IS NULL AND (kind IS NULL OR kind = '')"))
+        if dialect == "sqlite":
+            tables = {r[0] for r in conn.execute(text("SELECT name FROM sqlite_master WHERE type='table'"))}
+            for table, col, ddl in stmts:
+                if table not in tables:
+                    continue
+                existing = {r[1] for r in conn.execute(text(f"PRAGMA table_info({table})"))}
+                if col not in existing:
+                    conn.execute(text(ddl))
+            if "reimbursements" in tables:
+                conn.execute(text("UPDATE reimbursements SET kind = 'camp' WHERE camp_id IS NOT NULL"))
+                conn.execute(text(
+                    "UPDATE reimbursements SET kind = 'monthly' WHERE camp_id IS NULL AND (kind IS NULL OR kind = '')"
+                ))
+            return
+
+        if dialect.startswith("postgresql"):
+            for table, col, ddl in stmts:
+                exists = conn.execute(
+                    text(
+                        "SELECT 1 FROM information_schema.columns "
+                        "WHERE table_schema = 'public' AND table_name = :t AND column_name = :c"
+                    ),
+                    {"t": table, "c": col},
+                ).scalar()
+                if not exists:
+                    conn.execute(text(ddl))
+            conn.execute(text("UPDATE reimbursements SET kind = 'camp' WHERE camp_id IS NOT NULL AND (kind IS NULL OR kind = '')"))
+            conn.execute(text(
+                "UPDATE reimbursements SET kind = 'monthly' WHERE camp_id IS NULL AND (kind IS NULL OR kind = '')"
+            ))
 
 
 def _ensure_demo_people(db) -> None:

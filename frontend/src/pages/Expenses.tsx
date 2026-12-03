@@ -37,11 +37,13 @@ type Exp = {
 type Reimb = {
   id: string;
   date: string;
+  end_date?: string | null;
   employee: string;
   kind: string;
   category: string;
   amount: number;
   status: string;
+  description?: string | null;
   camp_id?: string | null;
   camp?: string | null;
 };
@@ -220,6 +222,15 @@ export function Expenses() {
   const bills = exp?.items || [];
   const claims = reimb?.items || [];
   const subscriptions = br?.subscriptions || [];
+  const periodClaims = useMemo(() => {
+    const from = filters.date_from || "";
+    const to = filters.date_to || "";
+    return claims.filter((c) => {
+      if (from && c.date < from) return false;
+      if (to && c.date > to) return false;
+      return c.status !== "rejected";
+    });
+  }, [claims, filters.date_from, filters.date_to]);
   const salaryRows = useMemo(() => {
     const posted = br?.salary_by_employee || [];
     if (posted.length) return posted;
@@ -231,7 +242,44 @@ export function Expenses() {
       amount: e.monthly_salary,
     }));
   }, [br?.salary_by_employee, emps?.items]);
-  const reimbRows = useMemo(() => br?.reimbursements_by_employee || [], [br?.reimbursements_by_employee]);
+  const reimbRows = useMemo(() => {
+    const fromReport = br?.reimbursements_by_employee || [];
+    if (fromReport.length) return fromReport;
+    // Fallback: aggregate live claims for the selected period (covers unpaid / report gaps)
+    const byEmp = new Map<
+      string,
+      {
+        id: string;
+        employee: string;
+        travel: number;
+        wifi: number;
+        camp: number;
+        other: number;
+        total: number;
+      }
+    >();
+    for (const c of periodClaims) {
+      const key = c.employee || "Staff";
+      const row = byEmp.get(key) || {
+        id: key,
+        employee: key,
+        travel: 0,
+        wifi: 0,
+        camp: 0,
+        other: 0,
+        total: 0,
+      };
+      const amt = Number(c.amount || 0);
+      const cat = (c.category || "").toLowerCase();
+      if ((c.kind || "").toLowerCase() === "camp") row.camp += amt;
+      else if (cat === "travel") row.travel += amt;
+      else if (cat === "wifi" || cat === "internet") row.wifi += amt;
+      else row.other += amt;
+      row.total += amt;
+      byEmp.set(key, row);
+    }
+    return Array.from(byEmp.values()).sort((a, b) => b.total - a.total);
+  }, [br?.reimbursements_by_employee, periodClaims]);
   const bucketExpenseRows = useMemo(() => {
     const rows = bucket === "all" ? bills : bills.filter((e) => bucketOf(e) === bucket);
     return [...rows].sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -396,11 +444,25 @@ export function Expenses() {
           />
         </div>
       ) : null}
-      <div className={`mt-3 grid items-stretch gap-3 ${showSpendChart ? "lg:grid-cols-2" : ""}`}>
-        <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
+      <div
+        className={`mt-3 grid items-stretch gap-3 ${
+          showSpendChart ? "lg:grid-cols-[minmax(0,1fr)_minmax(200px,260px)] xl:grid-cols-[minmax(0,1fr)_minmax(220px,300px)]" : ""
+        }`}
+      >
+        <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
           <KpiCard className="h-full" label="Total" kpi={{ value: br?.total || 0 }} active={bucket === "all"} onClick={() => selectBucket("all")} />
           <KpiCard className="h-full" label="Fixed" kpi={{ value: br?.buckets.fixed || 0 }} sub="Salary, rent, office, insurance" active={bucket === "fixed"} onClick={() => selectBucket("fixed")} />
-          <KpiCard className="h-full" label="Reimbursements" kpi={{ value: br?.buckets.reimbursement || 0 }} active={bucket === "reimbursement"} onClick={() => selectBucket("reimbursement")} />
+          <KpiCard
+            className="h-full"
+            label="Reimbursements"
+            kpi={{
+              value:
+                Number(br?.buckets.reimbursement || 0) ||
+                reimbRows.reduce((s, r) => s + Number(r.total || 0), 0),
+            }}
+            active={bucket === "reimbursement"}
+            onClick={() => selectBucket("reimbursement")}
+          />
           <KpiCard className="h-full" label="AI / software" kpi={{ value: br?.buckets.subscription || 0 }} sub="Cursor, Claude, Figma" active={bucket === "subscription"} onClick={() => selectBucket("subscription")} />
           <KpiCard className="h-full" label="Diagnostic" kpi={{ value: br?.buckets.diagnostic || 0 }} sub="Lab partners, phlebo, panels" active={bucket === "diagnostic"} onClick={() => selectBucket("diagnostic")} />
           <KpiCard className="h-full" label="Bio-AI" kpi={{ value: br?.buckets.bio_ai || 0 }} sub="Metsights reports" active={bucket === "bio_ai"} onClick={() => selectBucket("bio_ai")} />
@@ -498,12 +560,64 @@ export function Expenses() {
                       { key: "wifi", label: "Internet (wifi)", align: "right", render: (r) => inr(Number(r.wifi || 0), false) },
                       { key: "camp", label: "Camp", align: "right", render: (r) => inr(Number(r.camp || 0), false) },
                       { key: "other", label: "Other total", align: "right", render: (r) => inr(Number(r.other || 0), false) },
+                      {
+                        key: "total",
+                        label: "Total",
+                        align: "right",
+                        render: (r) => inr(Number(r.total || 0), false),
+                      },
                     ]}
                   />
                 </section>
               ) : null}
             </div>
           </div>
+        ) : null}
+
+        {bucket === "reimbursement" ? (
+          <section className="surface-card mt-3 p-3.5 md:p-4">
+            <h2 className="mb-0.5 text-sm font-semibold tracking-tight">All reimbursement claims</h2>
+            <p className="mb-2.5 text-xs text-muted-foreground">Individual claims in the selected period</p>
+            <DataTable
+              rows={[...periodClaims].sort((a, b) => (a.date < b.date ? 1 : -1)) as unknown as Record<string, unknown>[]}
+              empty="No reimbursement claims in this period."
+              columns={[
+                { key: "date", label: "Start" },
+                {
+                  key: "end_date",
+                  label: "End",
+                  render: (r) => String(r.end_date || "—"),
+                },
+                { key: "employee", label: "Employee" },
+                {
+                  key: "kind",
+                  label: "Kind",
+                  render: (r) => (String(r.kind || "") === "camp" ? "Camp" : "Monthly"),
+                },
+                {
+                  key: "category",
+                  label: "Type",
+                  render: (r) => prettyCampCategory(String(r.category || "")),
+                },
+                {
+                  key: "description",
+                  label: "Description",
+                  render: (r) => String(r.description || "—"),
+                },
+                {
+                  key: "camp",
+                  label: "Camp",
+                  render: (r) => (r.camp ? campDisplayName(String(r.camp)) : "—"),
+                },
+                {
+                  key: "amount",
+                  label: "Amount",
+                  align: "right",
+                  render: (r) => inr(Number(r.amount), false),
+                },
+              ]}
+            />
+          </section>
         ) : null}
 
         {bucket === "all" || bucket === "subscription" ? (
