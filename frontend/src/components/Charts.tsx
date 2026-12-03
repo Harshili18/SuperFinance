@@ -59,7 +59,7 @@ function truncateLabel(value: unknown, maxLen: number): string {
   return `${text.slice(0, Math.max(1, maxLen - 1))}…`;
 }
 
-/** White rotated label clipped to bar height; hover tooltip keeps the full name. */
+/** Rotated category label: white inside tall bars, grey above short bars. */
 function InsideBarLabel(props: {
   x?: string | number;
   y?: string | number;
@@ -72,23 +72,48 @@ function InsideBarLabel(props: {
   const width = Number(props.width);
   const height = Number(props.height);
   if (![x, y, width, height].every(Number.isFinite)) return null;
-  if (height < 36 || width < 14) return null;
+  if (width < 10) return null;
 
-  const available = Math.max(0, height - 12);
-  const maxChars = Math.floor(available / 6.4);
-  const text = truncateLabel(props.value, maxChars);
-  if (!text) return null;
+  const full = String(props.value ?? "");
+  if (!full) return null;
 
+  const fitsInside = height >= 36 && width >= 14;
   const cx = x + width / 2;
-  const cy = y + height / 2;
+
+  if (fitsInside) {
+    const available = Math.max(0, height - 12);
+    const maxChars = Math.floor(available / 6.4);
+    const text = truncateLabel(full, maxChars);
+    if (!text) return null;
+    const cy = y + height / 2;
+    return (
+      <text
+        x={cx}
+        y={cy}
+        fill="#ffffff"
+        fontSize={10}
+        fontWeight={600}
+        textAnchor="middle"
+        dominantBaseline="middle"
+        transform={`rotate(-90, ${cx}, ${cy})`}
+        style={{ pointerEvents: "none" }}
+      >
+        {text}
+      </text>
+    );
+  }
+
+  // Too small for an inside label — place grey vertical text above the bar.
+  const text = truncateLabel(full, 18);
+  const cy = Math.max(10, y - 6);
   return (
     <text
       x={cx}
       y={cy}
-      fill="#ffffff"
+      fill={TICK}
       fontSize={10}
-      fontWeight={600}
-      textAnchor="middle"
+      fontWeight={500}
+      textAnchor="start"
       dominantBaseline="middle"
       transform={`rotate(-90, ${cx}, ${cy})`}
       style={{ pointerEvents: "none" }}
@@ -122,7 +147,7 @@ export function MoneyBars({
   return (
     <div className={`w-full min-w-0 ${sizeClass} ${className}`.trim()}>
       <ResponsiveContainer>
-        <BarChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: labelsInside && !showAllTicks ? 4 : 0 }}>
+        <BarChart data={data} margin={{ top: labelsInside ? 56 : 8, right: 8, left: 0, bottom: labelsInside && !showAllTicks ? 4 : 0 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
           <XAxis
             dataKey={x}
