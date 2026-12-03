@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ChevronDown } from "lucide-react";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearchParams } from "react-router-dom";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useSearchParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { toQuery, useFilters } from "../lib/filters";
 import { inr } from "../lib/format";
@@ -48,34 +47,6 @@ type Reimb = {
   camp?: string | null;
 };
 
-type CampMeta = {
-  camp_id: string;
-  name: string;
-  date: string;
-  city?: string | null;
-  client?: string | null;
-  channel?: string;
-  location?: string | null;
-  camp_number?: string;
-};
-
-type CampCostBreakdown = {
-  key: string;
-  label: string;
-  amount: number;
-};
-
-type CampCostRow = {
-  id: string;
-  name: string;
-  date?: string;
-  city?: string | null;
-  location?: string | null;
-  campNumber?: string;
-  total: number;
-  breakdown: CampCostBreakdown[];
-};
-
 type Breakdown = {
   total: number;
   buckets: Record<string, number>;
@@ -117,7 +88,6 @@ const BUCKETS = [
   { id: "bio_ai", label: "Bio-AI" },
   { id: "consultations", label: "Consultations" },
   { id: "marketing", label: "Marketing" },
-  { id: "camp", label: "Other camp" },
   { id: "events", label: "Events" },
   { id: "miscellaneous", label: "Miscellaneous" },
 ];
@@ -135,7 +105,6 @@ const BUCKET_CHART_LABELS: Record<string, string> = {
   bio_ai: "Bio-AI",
   consultations: "Consultations",
   marketing: "Marketing",
-  camp: "Other camp",
   events: "Events",
   miscellaneous: "Miscellaneous",
 };
@@ -195,7 +164,7 @@ export function Expenses() {
   const [reimbSeed, setReimbSeed] = useState<ReimbSeed | null>(null);
   const [bucket, setBucket] = useState("all");
   const [grain, setGrain] = useState("month");
-  const [expandedCamp, setExpandedCamp] = useState<string | null>(null);
+  const [payMonth, setPayMonth] = useState<string | null>(null);
   const breakdownRef = useRef<HTMLElement | null>(null);
   const periodIsMonth = filters.period === "month";
   const chartGrains = useMemo(
@@ -219,19 +188,10 @@ export function Expenses() {
   const { data: exp } = useQuery({ queryKey: ["expenses"], queryFn: () => api<{ items: Exp[] }>("/expenses") });
   const { data: reimb } = useQuery({ queryKey: ["reimb"], queryFn: () => api<{ items: Reimb[] }>("/reimbursements") });
   const { data: emps } = useQuery({ queryKey: ["employees"], queryFn: () => api<{ items: Emp[] }>("/employees") });
-  const { data: campsData } = useQuery({ queryKey: ["camps"], queryFn: () => api<{ items: CampMeta[] }>("/camps") });
   const { data: br } = useQuery({
     queryKey: ["expense-report", filters],
     queryFn: () => api<Breakdown>(`/reports/expenses${toQuery(filters)}`),
   });
-  const postPayroll = useMutation({
-    mutationFn: () => {
-      const now = new Date();
-      return api(`/payroll?year=${now.getFullYear()}&month=${now.getMonth() + 1}`, { method: "POST" });
-    },
-    onSuccess: () => qc.invalidateQueries(),
-  });
-
   const bills = exp?.items || [];
   const claims = reimb?.items || [];
   const subscriptions = br?.subscriptions || [];
@@ -244,26 +204,66 @@ export function Expenses() {
       return c.status !== "rejected";
     });
   }, [claims, filters.date_from, filters.date_to]);
+  const payMonths = useMemo(() => {
+    const keys = new Set<string>();
+    for (const s of br?.salary_by_employee || []) {
+      if (s.period) keys.add(s.period);
+      else if (s.period_year && s.period_month) {
+        keys.add(`${s.period_year}-${String(s.period_month).padStart(2, "0")}`);
+      }
+    }
+    for (const r of br?.reimbursements_by_employee || []) {
+      if (r.month) keys.add(r.month);
+    }
+    for (const c of periodClaims) {
+      if (c.date?.length >= 7) keys.add(c.date.slice(0, 7));
+    }
+    if (!keys.size) {
+      const anchor = filters.date_to || filters.date_from || new Date().toISOString().slice(0, 10);
+      keys.add(anchor.slice(0, 7));
+    }
+    return Array.from(keys).sort().reverse();
+  }, [br?.salary_by_employee, br?.reimbursements_by_employee, periodClaims, filters.date_from, filters.date_to]);
+  const activePayMonth = payMonth && payMonths.includes(payMonth) ? payMonth : payMonths[0] || "";
+  const postPayroll = useMutation({
+    mutationFn: () => {
+      const [y, m] = (activePayMonth || new Date().toISOString().slice(0, 7)).split("-").map(Number);
+      return api(`/payroll?year=${y}&month=${m}`, { method: "POST" });
+    },
+    onSuccess: () => qc.invalidateQueries(),
+  });
   const salaryRows = useMemo(() => {
-    const posted = br?.salary_by_employee || [];
+    const posted = (br?.salary_by_employee || []).filter((s) => {
+      if (!activePayMonth) return true;
+      const period =
+        s.period ||
+        (s.period_year && s.period_month
+          ? `${s.period_year}-${String(s.period_month).padStart(2, "0")}`
+          : "");
+      return period === activePayMonth;
+    });
     if (posted.length) return posted;
-    // Fallback to employee roster when payroll isn't posted yet for the selected period
+    // Fallback to employee roster when payroll isn't posted yet for the selected month
     return (emps?.items || []).map((e) => ({
       id: e.id,
       employee_id: e.id,
       employee: e.name,
       amount: e.monthly_salary,
+      period: activePayMonth,
     }));
-  }, [br?.salary_by_employee, emps?.items]);
+  }, [br?.salary_by_employee, emps?.items, activePayMonth]);
   const reimbRows = useMemo(() => {
-    const fromReport = br?.reimbursements_by_employee || [];
+    const fromReport = (br?.reimbursements_by_employee || []).filter(
+      (r) => !activePayMonth || r.month === activePayMonth,
+    );
     if (fromReport.length) return fromReport;
-    // Fallback: aggregate live claims for the selected period (covers unpaid / report gaps)
+    // Fallback: aggregate live claims for the selected month (covers unpaid / report gaps)
     const byEmp = new Map<
       string,
       {
         id: string;
         employee: string;
+        month: string;
         travel: number;
         wifi: number;
         camp: number;
@@ -272,10 +272,13 @@ export function Expenses() {
       }
     >();
     for (const c of periodClaims) {
-      const key = c.employee || "Staff";
+      const month = c.date?.slice(0, 7) || "";
+      if (activePayMonth && month !== activePayMonth) continue;
+      const key = `${c.employee || "Staff"}-${month}`;
       const row = byEmp.get(key) || {
         id: key,
-        employee: key,
+        employee: c.employee || "Staff",
+        month,
         travel: 0,
         wifi: 0,
         camp: 0,
@@ -292,88 +295,15 @@ export function Expenses() {
       byEmp.set(key, row);
     }
     return Array.from(byEmp.values()).sort((a, b) => b.total - a.total);
-  }, [br?.reimbursements_by_employee, periodClaims]);
+  }, [br?.reimbursements_by_employee, periodClaims, activePayMonth]);
+  const monthClaims = useMemo(
+    () => periodClaims.filter((c) => !activePayMonth || c.date.startsWith(activePayMonth)),
+    [periodClaims, activePayMonth],
+  );
   const bucketExpenseRows = useMemo(() => {
     const rows = bucket === "all" ? bills : bills.filter((e) => bucketOf(e) === bucket);
     return [...rows].sort((a, b) => (a.date < b.date ? 1 : -1));
   }, [bills, bucket]);
-  const campCostRows = useMemo((): CampCostRow[] => {
-    type Acc = {
-      id: string;
-      name: string;
-      date?: string;
-      city?: string | null;
-      location?: string | null;
-      campNumber?: string;
-      total: number;
-      byCat: Map<string, number>;
-    };
-    const metaById = new Map((campsData?.items || []).map((c) => [c.camp_id, c]));
-    const map = new Map<string, Acc>();
-
-    const ensure = (id: string, nameHint?: string | null): Acc => {
-      const existing = map.get(id);
-      if (existing) return existing;
-      const meta = metaById.get(id);
-      const rawName = meta?.name || nameHint || (id === "unassigned" ? "Unassigned camp costs" : "Camp");
-      const row: Acc = {
-        id,
-        name: campDisplayName(rawName),
-        date: meta?.date,
-        city: meta?.city ?? null,
-        location: meta?.location ?? null,
-        campNumber: meta?.camp_number,
-        total: 0,
-        byCat: new Map(),
-      };
-      map.set(id, row);
-      return row;
-    };
-
-    const addLine = (
-      campId: string | null | undefined,
-      campName: string | null | undefined,
-      category: string,
-      amount: number,
-    ) => {
-      const id = campId || "unassigned";
-      const row = ensure(id, campName);
-      row.total += amount;
-      const cat = (category || "other").toLowerCase();
-      row.byCat.set(cat, (row.byCat.get(cat) || 0) + amount);
-    };
-
-    for (const e of bills) {
-      if (bucketOf(e) !== "camp") continue;
-      addLine(e.camp_id, e.camp, e.subcategory || e.category, Number(e.amount || 0));
-    }
-    for (const r of claims) {
-      if (!(r.camp_id || r.kind === "camp")) continue;
-      addLine(r.camp_id, r.camp, r.category, Number(r.amount || 0));
-    }
-
-    return Array.from(map.values())
-      .map((row) => ({
-        id: row.id,
-        name: row.name,
-        date: row.date,
-        city: row.city,
-        location: row.location,
-        campNumber: row.campNumber,
-        total: row.total,
-        breakdown: Array.from(row.byCat.entries())
-          .map(([key, amount]) => ({
-            key,
-            label: prettyCampCategory(key),
-            amount,
-          }))
-          .sort((a, b) => b.amount - a.amount),
-      }))
-      .sort((a, b) => {
-        if (a.date && b.date && a.date !== b.date) return a.date < b.date ? 1 : -1;
-        return b.total - a.total;
-      });
-  }, [bills, claims, campsData]);
   const showSpendChart = !(periodIsMonth && activeGrain === "month");
   const chart =
     activeGrain === "category"
@@ -508,19 +438,35 @@ export function Expenses() {
 
       <section ref={breakdownRef} id="expense-breakdown" className="mt-4 scroll-mt-20">
         <Chips value={bucket} onChange={selectBucket} options={BUCKETS} />
-        {bucket === "camp" ? (
-          <p className="mt-2 text-xs text-muted-foreground">
-            Remaining camp ops (travel, stay, food, venue). Diagnostic, Bio-AI, consultations and marketing are in their own cards.
-          </p>
-        ) : null}
 
         {(bucket === "all" || bucket === "fixed" || bucket === "reimbursement") ? (
           <div className="mt-3">
-            <p className="mb-2.5 text-xs text-muted-foreground">
-              {bucket === "fixed"
-                ? "Salary and other fixed costs for the selected period"
-                : "Salary & reimbursements for the selected period"}
-            </p>
+            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+              <p className="text-xs text-muted-foreground">
+                {bucket === "fixed"
+                  ? "Salary and other fixed costs for the selected month"
+                  : "Salary & reimbursements for the selected month"}
+              </p>
+              <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+                <span className="font-medium">Month</span>
+                <select
+                  className="h-8 w-44 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15 disabled:opacity-50"
+                  value={activePayMonth}
+                  onChange={(e) => setPayMonth(e.target.value)}
+                  disabled={!payMonths.length}
+                  aria-label="Salary and reimbursements month"
+                >
+                  {payMonths.map((ym) => {
+                    const [y, m] = ym.split("-").map(Number);
+                    return (
+                      <option key={ym} value={ym}>
+                        {new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" })}
+                      </option>
+                    );
+                  })}
+                </select>
+              </label>
+            </div>
             <div className="grid gap-3 lg:grid-cols-3">
               {bucket === "all" || bucket === "fixed" ? (
                 <section className={`surface-card p-3.5 md:p-4 ${bucket === "fixed" ? "lg:col-span-3" : "lg:col-span-1"}`}>
@@ -537,7 +483,7 @@ export function Expenses() {
                   <DataTable
                     compact
                     rows={salaryRows as unknown as Record<string, unknown>[]}
-                    empty="No salary posted for this period."
+                    empty="No salary posted for this month."
                     columns={[
                       {
                         key: "employee",
@@ -566,7 +512,7 @@ export function Expenses() {
                   <p className="mb-2.5 text-xs text-muted-foreground">Travel, wifi, camp and other claims</p>
                   <DataTable
                     rows={reimbRows as unknown as Record<string, unknown>[]}
-                    empty="No reimbursements in this period."
+                    empty="No reimbursements in this month."
                     columns={[
                       { key: "employee", label: "Employee" },
                       { key: "travel", label: "Travel", align: "right", render: (r) => inr(Number(r.travel || 0), false) },
@@ -590,10 +536,10 @@ export function Expenses() {
         {bucket === "reimbursement" ? (
           <section className="surface-card mt-3 p-3.5 md:p-4">
             <h2 className="mb-0.5 text-sm font-semibold tracking-tight">All reimbursement claims</h2>
-            <p className="mb-2.5 text-xs text-muted-foreground">Individual claims in the selected period</p>
+            <p className="mb-2.5 text-xs text-muted-foreground">Individual claims for the selected month</p>
             <DataTable
-              rows={[...periodClaims].sort((a, b) => (a.date < b.date ? 1 : -1)) as unknown as Record<string, unknown>[]}
-              empty="No reimbursement claims in this period."
+              rows={[...monthClaims].sort((a, b) => (a.date < b.date ? 1 : -1)) as unknown as Record<string, unknown>[]}
+              empty="No reimbursement claims in this month."
               columns={[
                 { key: "date", label: "Start" },
                 {
@@ -723,97 +669,6 @@ export function Expenses() {
               ]}
             />
           </section>
-        ) : null}
-
-        {bucket === "camp" ? (
-          <div className="mt-3">
-            <h2 className="mb-2 text-sm font-semibold">Other camp costs</h2>
-            {!campCostRows.length ? (
-              <div className="rounded-2xl border border-dashed border-border bg-surface-soft px-4 py-8 text-center text-sm text-muted-foreground">
-                No camp costs in this period yet.
-              </div>
-            ) : (
-              <div className="surface-card min-w-0 overflow-hidden">
-                <div className="min-w-0 overflow-x-auto">
-                  <table className="w-full min-w-[520px] text-left text-sm">
-                    <thead>
-                      <tr className="border-b border-border/80">
-                        <th className="w-10 bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground" />
-                        <th className="bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Camp</th>
-                        <th className="bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Date</th>
-                        <th className="bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">City</th>
-                        <th className="bg-surface-soft/80 px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">Total cost</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {campCostRows.map((camp) => {
-                        const open = expandedCamp === camp.id;
-                        return (
-                          <Fragment key={camp.id}>
-                            <tr
-                              onClick={() => setExpandedCamp(open ? null : camp.id)}
-                              className="cursor-pointer border-b border-border/50 transition hover:bg-muted/50"
-                            >
-                              <td className="px-3 py-2.5 text-muted-foreground">
-                                <ChevronDown size={16} className={`transition ${open ? "rotate-180" : ""}`} />
-                              </td>
-                              <td className="max-w-[280px] truncate px-3 py-2.5 font-medium text-foreground/90" title={camp.name}>
-                                <div className="flex min-w-0 flex-col">
-                                  <span className="truncate">{camp.name}</span>
-                                  {camp.campNumber || camp.location ? (
-                                    <span className="truncate text-xs font-normal text-muted-foreground">
-                                      {[camp.campNumber, camp.location].filter(Boolean).join(" · ")}
-                                    </span>
-                                  ) : null}
-                                </div>
-                              </td>
-                              <td className="whitespace-nowrap px-3 py-2.5 text-foreground/90">{camp.date || "—"}</td>
-                              <td className="px-3 py-2.5 text-foreground/90">{camp.city || "—"}</td>
-                              <td className="num px-3 py-2.5 text-right font-medium text-foreground/90">{inr(camp.total, false)}</td>
-                            </tr>
-                            {open ? (
-                              <tr className="border-b border-border/50 bg-surface-soft/40">
-                                <td colSpan={5} className="px-3 py-3">
-                                  <div className="min-w-0 rounded-xl border border-border/70 bg-card p-3">
-                                    <div className="mb-2 flex items-center justify-between gap-2">
-                                      <h3 className="text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Cost breakdown</h3>
-                                      {camp.id !== "unassigned" ? (
-                                        <Link
-                                          to={`/camps/${camp.id}`}
-                                          className="text-xs font-semibold text-primary"
-                                          onClick={(e) => e.stopPropagation()}
-                                        >
-                                          Open camp
-                                        </Link>
-                                      ) : null}
-                                    </div>
-                                    <table className="w-full text-sm">
-                                      <tbody>
-                                        {camp.breakdown.map((line) => (
-                                          <tr key={line.key} className="border-b border-border/40 last:border-0">
-                                            <td className="py-1.5 pr-3 text-foreground/90">{line.label}</td>
-                                            <td className="num py-1.5 text-right font-medium">{inr(line.amount, false)}</td>
-                                          </tr>
-                                        ))}
-                                        <tr>
-                                          <td className="pt-2 text-xs font-semibold uppercase tracking-[0.06em] text-muted-foreground">Total</td>
-                                          <td className="num pt-2 text-right font-semibold">{inr(camp.total, false)}</td>
-                                        </tr>
-                                      </tbody>
-                                    </table>
-                                  </div>
-                                </td>
-                              </tr>
-                            ) : null}
-                          </Fragment>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            )}
-          </div>
         ) : null}
       </section>
     </div>
