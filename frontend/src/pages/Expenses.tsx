@@ -9,7 +9,7 @@ import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/AppShell";
 import { KpiCard } from "../components/KpiCard";
 import { MoneyBars, Panel } from "../components/Charts";
-import { Chips, Pill } from "../components/FormKit";
+import { Chips } from "../components/FormKit";
 import {
   ExpenseExcelImport,
   ExpenseForm,
@@ -173,10 +173,14 @@ export function Expenses() {
   const [reimbSeed, setReimbSeed] = useState<ReimbSeed | null>(null);
   const [bucket, setBucket] = useState("all");
   const [grain, setGrain] = useState("month");
-  const [subMonth, setSubMonth] = useState<string | null>(null);
-  const [payMonth, setPayMonth] = useState<string | null>(null);
   const [expandedCamp, setExpandedCamp] = useState<string | null>(null);
   const breakdownRef = useRef<HTMLElement | null>(null);
+  const periodIsMonth = filters.period === "month";
+  const chartGrains = useMemo(
+    () => (periodIsMonth ? PERIODS.filter((p) => p.id !== "month") : PERIODS),
+    [periodIsMonth],
+  );
+  const activeGrain = periodIsMonth && grain === "month" ? "camp" : grain;
 
   const selectBucket = (id: string) => {
     setBucket(id);
@@ -209,46 +213,18 @@ export function Expenses() {
   const bills = exp?.items || [];
   const claims = reimb?.items || [];
   const subscriptions = br?.subscriptions || [];
-  const subMonths = useMemo(() => {
-    const keys = new Set(subscriptions.map((s) => s.date.slice(0, 7)).filter(Boolean));
-    return Array.from(keys).sort().reverse();
-  }, [subscriptions]);
-  const activeSubMonth = subMonth && subMonths.includes(subMonth) ? subMonth : subMonths[0] || "";
-  const filteredSubscriptions = useMemo(
-    () => (activeSubMonth ? subscriptions.filter((s) => s.date.startsWith(activeSubMonth)) : subscriptions),
-    [subscriptions, activeSubMonth],
-  );
-  const payMonths = useMemo(() => {
-    const keys = new Set<string>();
-    for (const s of br?.salary_by_employee || []) {
-      if (s.period) keys.add(s.period);
-    }
-    for (const r of br?.reimbursements_by_employee || []) {
-      if (r.month) keys.add(r.month);
-    }
-    if (!keys.size) {
-      const now = new Date();
-      keys.add(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`);
-    }
-    return Array.from(keys).sort().reverse();
-  }, [br?.salary_by_employee, br?.reimbursements_by_employee]);
-  const activePayMonth = payMonth && payMonths.includes(payMonth) ? payMonth : payMonths[0] || "";
   const salaryRows = useMemo(() => {
-    const posted = (br?.salary_by_employee || []).filter((s) => !activePayMonth || s.period === activePayMonth);
+    const posted = br?.salary_by_employee || [];
     if (posted.length) return posted;
-    // Fallback to employee roster for the selected month when payroll isn't posted yet
+    // Fallback to employee roster when payroll isn't posted yet for the selected period
     return (emps?.items || []).map((e) => ({
       id: e.id,
       employee_id: e.id,
       employee: e.name,
       amount: e.monthly_salary,
-      period: activePayMonth,
     }));
-  }, [br?.salary_by_employee, emps?.items, activePayMonth]);
-  const reimbRows = useMemo(
-    () => (br?.reimbursements_by_employee || []).filter((r) => !activePayMonth || r.month === activePayMonth),
-    [br?.reimbursements_by_employee, activePayMonth],
-  );
+  }, [br?.salary_by_employee, emps?.items]);
+  const reimbRows = useMemo(() => br?.reimbursements_by_employee || [], [br?.reimbursements_by_employee]);
   const bucketExpenseRows = useMemo(() => {
     const rows = bucket === "all" ? bills : bills.filter((e) => bucketOf(e) === bucket);
     return [...rows].sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -330,8 +306,9 @@ export function Expenses() {
         return b.total - a.total;
       });
   }, [bills, claims, campsData]);
+  const showSpendChart = !(periodIsMonth && activeGrain === "month");
   const chart =
-    grain === "camp"
+    activeGrain === "camp"
       ? (br?.by_camp || []).map((r) => {
           const raw = r.label || r.key;
           // Seed names look like "Mumbai — Vedika Retail"; drop the city prefix.
@@ -412,7 +389,7 @@ export function Expenses() {
           />
         </div>
       ) : null}
-      <div className="mt-3 grid items-stretch gap-3 lg:grid-cols-2">
+      <div className={`mt-3 grid items-stretch gap-3 ${showSpendChart ? "lg:grid-cols-2" : ""}`}>
         <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
           <KpiCard className="h-full" label="Total" kpi={{ value: br?.total || 0 }} active={bucket === "all"} onClick={() => selectBucket("all")} />
           <KpiCard className="h-full" label="Fixed" kpi={{ value: br?.buckets.fixed || 0 }} sub="Rent, office, insurance" active={bucket === "fixed"} onClick={() => selectBucket("fixed")} />
@@ -430,20 +407,26 @@ export function Expenses() {
           <KpiCard className="h-full" label="Events" kpi={{ value: br?.buckets.events || 0 }} sub="HR meetup, tech exhibitions" active={bucket === "events"} onClick={() => selectBucket("events")} />
           <KpiCard className="h-full" label="Miscellaneous" kpi={{ value: br?.buckets.miscellaneous || 0 }} sub="Team lunch, sports day" active={bucket === "miscellaneous"} onClick={() => selectBucket("miscellaneous")} />
         </div>
-        <Panel
-          className="flex h-full min-h-0 flex-col"
-          title={`Spend by ${grain}`}
-          actions={<Chips value={grain} onChange={setGrain} options={PERIODS} />}
-        >
-          <div className="min-h-0 flex-1">
-            <MoneyBars
-              data={chart}
-              height="fill"
-              showAllTicks={grain === "month"}
-              labelsInside={grain === "camp"}
-            />
-          </div>
-        </Panel>
+        {showSpendChart ? (
+          <Panel
+            className="flex h-full min-h-0 flex-col"
+            title={`Spend by ${activeGrain}`}
+            actions={
+              chartGrains.length > 1 ? (
+                <Chips value={activeGrain} onChange={setGrain} options={chartGrains} />
+              ) : undefined
+            }
+          >
+            <div className="min-h-0 flex-1">
+              <MoneyBars
+                data={chart}
+                height="fill"
+                showAllTicks={activeGrain === "month"}
+                labelsInside={activeGrain === "camp"}
+              />
+            </div>
+          </Panel>
+        ) : null}
       </div>
 
       <section ref={breakdownRef} id="expense-breakdown" className="mt-4 scroll-mt-20">
@@ -456,35 +439,14 @@ export function Expenses() {
 
         {(bucket === "all" || bucket === "salary" || bucket === "reimbursement") ? (
           <div className="mt-3">
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">Salary & reimbursements for the selected month</p>
-              <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                <span className="font-medium">Month</span>
-                <select
-                  className="h-8 w-44 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15 disabled:opacity-50"
-                  value={activePayMonth}
-                  onChange={(e) => setPayMonth(e.target.value)}
-                  disabled={!payMonths.length}
-                  aria-label="Salary month"
-                >
-                  {payMonths.map((ym) => {
-                    const [y, m] = ym.split("-").map(Number);
-                    return (
-                      <option key={ym} value={ym}>
-                        {new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" })}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
-            </div>
+            <p className="mb-2.5 text-xs text-muted-foreground">Salary & reimbursements for the selected period</p>
             <div className="grid gap-3 lg:grid-cols-3">
               {bucket === "all" || bucket === "salary" ? (
                 <section className={`surface-card p-3.5 md:p-4 ${bucket === "salary" ? "lg:col-span-3" : "lg:col-span-1"}`}>
                   <div className="mb-2.5 flex items-center justify-between gap-3">
                     <div>
                       <h2 className="text-sm font-semibold tracking-tight">Salary by employee</h2>
-                      <p className="text-xs text-muted-foreground">Posted payroll for the selected month</p>
+                      <p className="text-xs text-muted-foreground">Posted payroll for the selected period</p>
                     </div>
                     <button className="btn-secondary h-8 text-xs" onClick={() => postPayroll.mutate()} disabled={postPayroll.isPending}>
                       {postPayroll.isPending ? "Posting…" : "Post this month"}
@@ -494,7 +456,7 @@ export function Expenses() {
                   <DataTable
                     compact
                     rows={salaryRows as unknown as Record<string, unknown>[]}
-                    empty="No salary posted for this month."
+                    empty="No salary posted for this period."
                     columns={[
                       {
                         key: "employee",
@@ -523,18 +485,13 @@ export function Expenses() {
                   <p className="mb-2.5 text-xs text-muted-foreground">Travel, wifi, camp and other claims</p>
                   <DataTable
                     rows={reimbRows as unknown as Record<string, unknown>[]}
-                    empty="No reimbursements in this month."
+                    empty="No reimbursements in this period."
                     columns={[
                       { key: "employee", label: "Employee" },
                       { key: "travel", label: "Travel", align: "right", render: (r) => inr(Number(r.travel || 0), false) },
                       { key: "wifi", label: "Internet (wifi)", align: "right", render: (r) => inr(Number(r.wifi || 0), false) },
                       { key: "camp", label: "Camp", align: "right", render: (r) => inr(Number(r.camp || 0), false) },
                       { key: "other", label: "Other total", align: "right", render: (r) => inr(Number(r.other || 0), false) },
-                      {
-                        key: "status",
-                        label: "Status",
-                        render: (r) => <Pill>{String(r.status || "pending")}</Pill>,
-                      },
                     ]}
                   />
                 </section>
@@ -558,26 +515,6 @@ export function Expenses() {
                 >
                   Add subscription
                 </button>
-                <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                  <span className="font-medium">Month</span>
-                  <select
-                    className="h-8 w-44 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15 disabled:opacity-50"
-                    value={activeSubMonth}
-                    onChange={(e) => setSubMonth(e.target.value)}
-                    disabled={!subMonths.length}
-                    aria-label="Subscription month"
-                  >
-                    {!subMonths.length ? <option value="">No months</option> : null}
-                    {subMonths.map((ym) => {
-                      const [y, m] = ym.split("-").map(Number);
-                      return (
-                        <option key={ym} value={ym}>
-                          {new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" })}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </label>
               </div>
             </div>
             {open === "subscription" ? (
@@ -586,18 +523,13 @@ export function Expenses() {
               </div>
             ) : null}
             <DataTable
-              rows={filteredSubscriptions as unknown as Record<string, unknown>[]}
-              empty={
-                subscriptions.length
-                  ? "No subscriptions in this month."
-                  : "No subscriptions yet. Use Add subscription to add Cursor, Claude or Figma."
-              }
+              rows={subscriptions as unknown as Record<string, unknown>[]}
+              empty="No subscriptions yet. Use Add subscription to add Cursor, Claude or Figma."
               columns={[
                 { key: "date", label: "Date" },
                 { key: "tool", label: "Tool" },
                 { key: "description", label: "Description" },
                 { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
-                { key: "status", label: "Status" },
               ]}
             />
           </section>
@@ -631,53 +563,6 @@ export function Expenses() {
                   label: "Amount",
                   align: "right",
                   render: (r) => inr(Number(r.amount), false),
-                },
-                {
-                  key: "status",
-                  label: "Status",
-                  render: (r) => <Pill>{String(r.status || "—")}</Pill>,
-                },
-              ]}
-            />
-          </section>
-        ) : null}
-
-        {bucket === "all" ? (
-          <section className="surface-card mt-3 p-3.5 md:p-4">
-            <h2 className="mb-0.5 text-sm font-semibold tracking-tight">All expense line items</h2>
-            <p className="mb-2.5 text-xs text-muted-foreground">
-              Bills that feed the Total KPI (salary & reimbursements are listed above)
-            </p>
-            <DataTable
-              rows={bucketExpenseRows as unknown as Record<string, unknown>[]}
-              empty="No expenses yet."
-              columns={[
-                { key: "date", label: "Date" },
-                {
-                  key: "category",
-                  label: "Category",
-                  render: (r) => prettyCampCategory(String(r.subcategory || r.category || "")),
-                },
-                {
-                  key: "description",
-                  label: "Description",
-                  render: (r) => String(r.description || "—"),
-                },
-                {
-                  key: "camp",
-                  label: "Camp",
-                  render: (r) => (r.camp ? campDisplayName(String(r.camp)) : "—"),
-                },
-                {
-                  key: "amount",
-                  label: "Amount",
-                  align: "right",
-                  render: (r) => inr(Number(r.amount), false),
-                },
-                {
-                  key: "status",
-                  label: "Status",
-                  render: (r) => <Pill>{String(r.status || "—")}</Pill>,
                 },
               ]}
             />

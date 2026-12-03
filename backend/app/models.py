@@ -356,6 +356,7 @@ class Expense(Base):
     org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
     expense_number: Mapped[str] = mapped_column(String(40), index=True)
     expense_date: Mapped[date] = mapped_column(Date, index=True)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     amount: Mapped[Decimal] = mapped_column(MONEY)
     tax_amount: Mapped[Decimal] = mapped_column(MONEY, default=0)
     category: Mapped[str] = mapped_column(String(80), index=True)
@@ -385,6 +386,7 @@ class Reimbursement(Base):
     org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
     employee_id: Mapped[str] = mapped_column(ForeignKey("employees.id"), index=True)
     claim_date: Mapped[date] = mapped_column(Date)
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     kind: Mapped[str] = mapped_column(String(20), default="monthly", index=True)  # camp | monthly
     category: Mapped[str] = mapped_column(String(80))  # stay, travel, food, phone, other
     amount: Mapped[Decimal] = mapped_column(MONEY)

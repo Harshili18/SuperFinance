@@ -86,6 +86,7 @@ class ClientIn(BaseModel):
 
 class ExpenseIn(BaseModel):
     expense_date: date
+    end_date: date | None = None
     amount: Decimal
     tax_amount: Decimal = 0
     category: str
@@ -174,6 +175,7 @@ class EmployeeIn(BaseModel):
 class ReimbursementIn(BaseModel):
     employee_id: str
     claim_date: date
+    end_date: date | None = None
     kind: str = "monthly"  # camp | monthly
     category: str
     amount: Decimal

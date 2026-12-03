@@ -218,6 +218,7 @@ export function Overview() {
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading company finance…</p>;
   if (error || !data) return <p className="text-sm text-negative">Could not load the dashboard. Is the API running?</p>;
 
+  const periodIsMonth = filters.period === "month";
   const monthly = data.charts.monthly_revenue.map((r, i) => ({
     month: monthLabel(r.month),
     revenue: r.amount,
@@ -249,38 +250,40 @@ export function Overview() {
         </div>
       </section>
 
-      <div className="grid gap-3 lg:grid-cols-[1.55fr_1fr]">
-        <Panel title="Financial performance" description="Revenue and expenses by month">
-          <div className="mb-2 flex flex-wrap gap-1.5">
-            {(
-              [
-                ["both", "Both"],
-                ["revenue", "Revenue"],
-                ["expense", "Expenses"],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setSeries(id)}
-                className={`h-7 rounded-full px-3 text-xs font-semibold transition ${
-                  series === id
-                    ? "bg-primary text-primary-foreground"
-                    : "bg-card text-muted-foreground ring-1 ring-border hover:bg-muted"
-                }`}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          <MoneyLine
-            data={monthly}
-            x="month"
-            y={series === "expense" ? "expense" : "revenue"}
-            y2={series === "both" ? "expense" : undefined}
-            height="sm"
-          />
-        </Panel>
+      <div className={`grid gap-3 ${periodIsMonth ? "" : "lg:grid-cols-[1.55fr_1fr]"}`}>
+        {!periodIsMonth ? (
+          <Panel title="Financial performance" description="Revenue and expenses by month">
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {(
+                [
+                  ["both", "Both"],
+                  ["revenue", "Revenue"],
+                  ["expense", "Expenses"],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setSeries(id)}
+                  className={`h-7 rounded-full px-3 text-xs font-semibold transition ${
+                    series === id
+                      ? "bg-primary text-primary-foreground"
+                      : "bg-card text-muted-foreground ring-1 ring-border hover:bg-muted"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+            <MoneyLine
+              data={monthly}
+              x="month"
+              y={series === "expense" ? "expense" : "revenue"}
+              y2={series === "both" ? "expense" : undefined}
+              height="sm"
+            />
+          </Panel>
+        ) : null}
 
         <section className="surface-card p-3.5 md:p-4">
           <div className="mb-3 flex items-center justify-between gap-2">

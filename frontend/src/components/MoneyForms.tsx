@@ -36,6 +36,7 @@ function newInvoiceLine(partial?: Partial<InvoiceLine>): InvoiceLine {
 
 export type ExpenseSeed = {
   date?: string;
+  end_date?: string;
   amount?: string;
   category?: string;
   description?: string | null;
@@ -48,6 +49,8 @@ export type ReimbSeed = {
   category?: string;
   amount?: string;
   date?: string;
+  end_date?: string;
+  description?: string | null;
   camp_id?: string | null;
   camp_expense_type?: string;
 };
@@ -118,7 +121,8 @@ export function ExpenseForm({
     () => mergeCreatableOptions(TOOLS, lu?.software_tools),
     [lu?.software_tools],
   );
-  const [date, setDate] = useState(seed?.date || new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(seed?.date || new Date().toISOString().slice(0, 10));
+  const [endDate, setEndDate] = useState(seed?.end_date || "");
   const [amount, setAmount] = useState(seed?.amount || "");
   const [category, setCategory] = useState(seed?.category || (campId ? "travel" : "rent"));
   const [tool, setTool] = useState("cursor");
@@ -130,7 +134,8 @@ export function ExpenseForm({
 
   useEffect(() => {
     if (!seed) return;
-    if (seed.date) setDate(seed.date);
+    if (seed.date) setStartDate(seed.date);
+    if (seed.end_date != null) setEndDate(seed.end_date || "");
     if (seed.amount != null) setAmount(String(seed.amount));
     if (seed.category) setCategory(seed.category);
     if (seed.description != null) setDesc(seed.description || "");
@@ -158,7 +163,8 @@ export function ExpenseForm({
       return api("/expenses", {
         method: "POST",
         body: JSON.stringify({
-          expense_date: date,
+          expense_date: startDate,
+          end_date: endDate || null,
           amount: Number(amount),
           category,
           subcategory: category === "software" ? tool : null,
@@ -174,6 +180,7 @@ export function ExpenseForm({
       qc.invalidateQueries();
       setAmount("");
       setDesc("");
+      setEndDate("");
       setPartner("");
       onDone?.();
     },
@@ -185,7 +192,8 @@ export function ExpenseForm({
           Delivery costs (lab partners, doctors, nutritionists, Metsights) post as camp direct cost / COGS.
         </p>
       ) : null}
-      <Field label="Date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
+      <Field label="Start date"><input className={inputClass} type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required /></Field>
+      <Field label="End date (optional)"><input className={inputClass} type="date" value={endDate} min={startDate || undefined} onChange={(e) => setEndDate(e.target.value)} /></Field>
       <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
       <Field label="Category">
         <CreatableSelect
@@ -1283,7 +1291,9 @@ export function MonthlyClaimForm({ onDone, seed }: { onDone?: () => void; seed?:
   );
   const [emp, setEmp] = useState(seed?.employee_id || "");
   const [amount, setAmount] = useState(seed?.amount || "");
-  const [date, setDate] = useState(seed?.date || new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(seed?.date || new Date().toISOString().slice(0, 10));
+  const [endDate, setEndDate] = useState(seed?.end_date || "");
+  const [desc, setDesc] = useState(seed?.description || "");
   const [category, setCategory] = useState(
     seed?.camp_id ? `${CAMP_TYPE_PREFIX}${seed.camp_id}` : seed?.category || "travel",
   );
@@ -1293,7 +1303,9 @@ export function MonthlyClaimForm({ onDone, seed }: { onDone?: () => void; seed?:
     if (!seed) return;
     if (seed.employee_id) setEmp(seed.employee_id);
     if (seed.amount != null) setAmount(String(seed.amount));
-    if (seed.date) setDate(seed.date);
+    if (seed.date) setStartDate(seed.date);
+    if (seed.end_date != null) setEndDate(seed.end_date || "");
+    if (seed.description != null) setDesc(seed.description || "");
     if (seed.camp_id) setCategory(`${CAMP_TYPE_PREFIX}${seed.camp_id}`);
     else if (seed.category) setCategory(seed.category);
     if (seed.camp_expense_type) setCampExpenseType(seed.camp_expense_type);
@@ -1303,30 +1315,36 @@ export function MonthlyClaimForm({ onDone, seed }: { onDone?: () => void; seed?:
   const campId = isCamp ? category.slice(CAMP_TYPE_PREFIX.length) : null;
 
   const mut = useMutation({
-    mutationFn: () =>
-      api("/reimbursements", {
+    mutationFn: () => {
+      const description = desc.trim() || null;
+      return api("/reimbursements", {
         method: "POST",
         body: JSON.stringify(
           isCamp
             ? {
                 employee_id: emp,
-                claim_date: date,
+                claim_date: startDate,
+                end_date: endDate || null,
                 kind: "camp",
                 camp_id: campId,
                 category: campExpenseType,
                 amount: Number(amount),
+                description,
               }
             : {
                 employee_id: emp,
-                claim_date: date,
+                claim_date: startDate,
+                end_date: endDate || null,
                 kind: "monthly",
                 category,
                 amount: Number(amount),
-                period_year: Number(date.slice(0, 4)),
-                period_month: Number(date.slice(5, 7)),
+                description,
+                period_year: Number(startDate.slice(0, 4)),
+                period_month: Number(startDate.slice(5, 7)),
               },
         ),
-      }),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries();
       onDone?.();
@@ -1368,7 +1386,13 @@ export function MonthlyClaimForm({ onDone, seed }: { onDone?: () => void; seed?:
           </Field>
         ) : null}
         <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
-        <Field label={isCamp ? "Date" : "Month"}><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} /></Field>
+        <Field label="Start date"><input className={inputClass} type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required /></Field>
+        <Field label="End date (optional)"><input className={inputClass} type="date" value={endDate} min={startDate || undefined} onChange={(e) => setEndDate(e.target.value)} /></Field>
+        <div className={isCamp ? "sm:col-span-2 lg:col-span-2" : "sm:col-span-2 lg:col-span-2"}>
+          <Field label="Description (optional)">
+            <input className={inputClass} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional note" />
+          </Field>
+        </div>
       </div>
       {isCamp ? (
         <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">

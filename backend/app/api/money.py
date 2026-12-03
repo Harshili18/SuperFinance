@@ -43,7 +43,9 @@ def list_expenses(db: Session = Depends(get_db), user: User = Depends(require("v
     camps = {c.id: c.name for c in db.scalars(select(Camp).where(Camp.org_id == user.org_id))}
     employees = {e.id: e.name for e in db.scalars(select(Employee).where(Employee.org_id == user.org_id))}
     return {"items": [
-        {"id": e.id, "number": e.expense_number, "date": e.expense_date.isoformat(), "amount": float(e.amount),
+        {"id": e.id, "number": e.expense_number, "date": e.expense_date.isoformat(),
+         "end_date": e.end_date.isoformat() if e.end_date else None,
+         "amount": float(e.amount),
          "tax": float(e.tax_amount), "category": e.category, "subcategory": e.subcategory, "nature": e.cost_nature,
          "camp_id": e.camp_id, "camp": camps.get(e.camp_id) if e.camp_id else None,
          "employee_id": e.employee_id, "employee": employees.get(e.employee_id) if e.employee_id else None,
@@ -57,6 +59,8 @@ def list_expenses(db: Session = Depends(get_db), user: User = Depends(require("v
 
 @router.post("/expenses")
 def create_expense(body: ExpenseIn, db: Session = Depends(get_db), user: User = Depends(require("create"))):
+    if body.end_date and body.end_date < body.expense_date:
+        raise HTTPException(400, "End date cannot be before start date.")
     n = db.scalar(select(func.count()).select_from(Expense).where(Expense.org_id == user.org_id)) or 0
     cat = (body.category or "miscellaneous").lower()
     sub = (body.subcategory or "").lower() or None
@@ -375,7 +379,9 @@ def _reimb_row(r: Reimbursement, names: dict[str, str], camps: dict[str, str]) -
     kind = r.kind or ("camp" if r.camp_id else "monthly")
     return {
         "id": r.id, "employee_id": r.employee_id, "employee": names.get(r.employee_id),
-        "date": r.claim_date.isoformat(), "kind": kind, "category": r.category,
+        "date": r.claim_date.isoformat(),
+        "end_date": r.end_date.isoformat() if r.end_date else None,
+        "kind": kind, "category": r.category,
         "amount": float(r.amount), "status": r.status, "description": r.description,
         "camp_id": r.camp_id, "camp": camps.get(r.camp_id) if r.camp_id else None,
         "period_year": r.period_year, "period_month": r.period_month,
@@ -401,6 +407,8 @@ def list_reimb(db: Session = Depends(get_db), user: User = Depends(require("view
 
 @router.post("/reimbursements")
 def create_reimb(body: ReimbursementIn, db: Session = Depends(get_db), user: User = Depends(require("create"))):
+    if body.end_date and body.end_date < body.claim_date:
+        raise HTTPException(400, "End date cannot be before start date.")
     data = body.model_dump()
     kind = data.get("kind") or ("camp" if data.get("camp_id") else "monthly")
     if kind == "camp" and not data.get("camp_id"):

@@ -88,8 +88,10 @@ def _ensure_columns_inner() -> None:
         ("reimbursements", "kind", "ALTER TABLE reimbursements ADD COLUMN kind VARCHAR(20) DEFAULT 'monthly'"),
         ("reimbursements", "period_year", "ALTER TABLE reimbursements ADD COLUMN period_year INTEGER"),
         ("reimbursements", "period_month", "ALTER TABLE reimbursements ADD COLUMN period_month INTEGER"),
+        ("reimbursements", "end_date", "ALTER TABLE reimbursements ADD COLUMN end_date DATE"),
         ("expenses", "clinician_id", "ALTER TABLE expenses ADD COLUMN clinician_id VARCHAR(36)"),
         ("expenses", "subcategory", "ALTER TABLE expenses ADD COLUMN subcategory VARCHAR(80)"),
+        ("expenses", "end_date", "ALTER TABLE expenses ADD COLUMN end_date DATE"),
         ("transactions", "subcategory", "ALTER TABLE transactions ADD COLUMN subcategory VARCHAR(80)"),
     ]
     with engine.begin() as conn:
