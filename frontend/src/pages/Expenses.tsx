@@ -204,6 +204,13 @@ export function Expenses() {
     });
   }, [claims, filters.date_from, filters.date_to]);
   const subscriptions = br?.subscriptions || [];
+  const inGlobalPeriod = (dateStr: string) => {
+    const from = filters.date_from || "";
+    const to = filters.date_to || "";
+    if (from && dateStr < from) return false;
+    if (to && dateStr > to) return false;
+    return true;
+  };
   const payMonths = useMemo(() => {
     const keys = new Set<string>();
     for (const s of br?.salary_by_employee || []) {
@@ -219,7 +226,10 @@ export function Expenses() {
       if (c.date?.length >= 7) keys.add(c.date.slice(0, 7));
     }
     for (const s of subscriptions) {
-      if (s.date?.length >= 7) keys.add(s.date.slice(0, 7));
+      if (s.date?.length >= 7 && inGlobalPeriod(s.date)) keys.add(s.date.slice(0, 7));
+    }
+    for (const e of bills) {
+      if (e.date?.length >= 7 && inGlobalPeriod(e.date)) keys.add(e.date.slice(0, 7));
     }
     if (!keys.size) {
       const anchor = filters.date_to || filters.date_from || new Date().toISOString().slice(0, 10);
@@ -231,6 +241,7 @@ export function Expenses() {
     br?.reimbursements_by_employee,
     periodClaims,
     subscriptions,
+    bills,
     filters.date_from,
     filters.date_to,
   ]);
@@ -318,9 +329,14 @@ export function Expenses() {
     [subscriptions, activePayMonth],
   );
   const bucketExpenseRows = useMemo(() => {
-    const rows = bucket === "all" ? bills : bills.filter((e) => bucketOf(e) === bucket);
+    const rows = bills.filter((e) => {
+      if (!inGlobalPeriod(e.date)) return false;
+      if (activePayMonth && !e.date.startsWith(activePayMonth)) return false;
+      if (bucket !== "all" && bucketOf(e) !== bucket) return false;
+      return true;
+    });
     return [...rows].sort((a, b) => (a.date < b.date ? 1 : -1));
-  }, [bills, bucket]);
+  }, [bills, bucket, activePayMonth, filters.date_from, filters.date_to]);
   const showSpendChart = !(periodIsMonth && activeGrain === "month");
   const chart =
     activeGrain === "category"
@@ -454,36 +470,36 @@ export function Expenses() {
       </div>
 
       <section ref={breakdownRef} id="expense-breakdown" className="mt-4 scroll-mt-20">
-        <Chips value={bucket} onChange={selectBucket} options={BUCKETS} />
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <Chips value={bucket} onChange={selectBucket} options={BUCKETS} />
+          <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+            <span className="font-medium">Month</span>
+            <select
+              className="h-8 w-44 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15 disabled:opacity-50"
+              value={activePayMonth}
+              onChange={(e) => setPayMonth(e.target.value)}
+              disabled={!payMonths.length}
+              aria-label="Breakdown month"
+            >
+              {payMonths.map((ym) => {
+                const [y, m] = ym.split("-").map(Number);
+                return (
+                  <option key={ym} value={ym}>
+                    {new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" })}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+        </div>
 
         {(bucket === "all" || bucket === "fixed" || bucket === "reimbursement") ? (
           <div className="mt-3">
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <p className="text-xs text-muted-foreground">
-                {bucket === "fixed"
-                  ? "Salary and other fixed costs for the selected month"
-                  : "Salary & reimbursements for the selected month"}
-              </p>
-              <label className="flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
-                <span className="font-medium">Month</span>
-                <select
-                  className="h-8 w-44 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15 disabled:opacity-50"
-                  value={activePayMonth}
-                  onChange={(e) => setPayMonth(e.target.value)}
-                  disabled={!payMonths.length}
-                  aria-label="Salary and reimbursements month"
-                >
-                  {payMonths.map((ym) => {
-                    const [y, m] = ym.split("-").map(Number);
-                    return (
-                      <option key={ym} value={ym}>
-                        {new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" })}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
-            </div>
+            <p className="mb-2.5 text-xs text-muted-foreground">
+              {bucket === "fixed"
+                ? "Salary and other fixed costs for the selected month"
+                : "Salary & reimbursements for the selected month"}
+            </p>
             <div className="grid gap-3 lg:grid-cols-3">
               {bucket === "all" || bucket === "fixed" ? (
                 <section className={`surface-card p-3.5 md:p-4 ${bucket === "fixed" ? "lg:col-span-3" : "lg:col-span-1"}`}>
@@ -604,27 +620,6 @@ export function Expenses() {
                 <p className="mt-0.5 text-xs text-muted-foreground">Cursor, Claude, Figma — add any other tool as an expense</p>
               </div>
               <div className="flex shrink-0 flex-wrap items-center gap-2">
-                {bucket === "subscription" ? (
-                  <label className="flex items-center gap-2 text-xs text-muted-foreground">
-                    <span className="font-medium">Month</span>
-                    <select
-                      className="h-8 w-44 rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15 disabled:opacity-50"
-                      value={activePayMonth}
-                      onChange={(e) => setPayMonth(e.target.value)}
-                      disabled={!payMonths.length}
-                      aria-label="Subscription month"
-                    >
-                      {payMonths.map((ym) => {
-                        const [y, m] = ym.split("-").map(Number);
-                        return (
-                          <option key={ym} value={ym}>
-                            {new Date(y, m - 1, 1).toLocaleString("en-IN", { month: "long", year: "numeric" })}
-                          </option>
-                        );
-                      })}
-                    </select>
-                  </label>
-                ) : null}
                 <button
                   type="button"
                   className={open === "subscription" ? "btn-primary h-8 text-xs" : "btn-secondary h-8 text-xs"}
@@ -680,11 +675,11 @@ export function Expenses() {
                           : "Miscellaneous"}
             </h2>
             <p className="mb-2.5 text-xs text-muted-foreground">
-              Line items that make up this KPI for the selected period
+              Line items that make up this KPI for the selected month
             </p>
             <DataTable
               rows={bucketExpenseRows as unknown as Record<string, unknown>[]}
-              empty="No expenses in this category yet."
+              empty="No expenses in this category for this month."
               columns={[
                 { key: "date", label: "Date" },
                 {
