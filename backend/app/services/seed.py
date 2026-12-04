@@ -357,9 +357,26 @@ def seed(db: Session, force: bool = False) -> dict:
             dimensions=dims(
                 camp_id=camp.id, city_id=camp.city_id, client_id=camp.client_id,
                 package_id=pkg.id, channel="camp", business_model=camp.channel, source="camp",
-                diagnostic_partner_id=pkg.costs[0].diagnostic_partner_id,
+                quantity=attendees, diagnostic_partner_id=pkg.costs[0].diagnostic_partner_id,
             ),
         )
+        # Extra money-in on some camps so B2B revenue tab can expand a breakdown
+        if camp.channel == "b2b" and idx % 3 == 0:
+            addon = packages[min(1, len(packages) - 1)]
+            addon_qty = max(20, attendees // 10)
+            addon_gross = D(addon.selling_price) * addon_qty
+            post_transaction(
+                db, org_id=org.id, user_id=founder.id, txn_date=camp.camp_date + timedelta(days=1),
+                txn_type="revenue", amount=addon_gross, account_code=REVENUE_ACCOUNT[camp.channel],
+                contra_code="1100", tax_amount=D(addon_gross * D("0.18") / D("1.18")),
+                description=f"Add-on package — {addon.name}",
+                payment_status="unpaid", category="camp", cost_nature=None,
+                dimensions=dims(
+                    camp_id=camp.id, city_id=camp.city_id, client_id=camp.client_id,
+                    package_id=addon.id, channel="camp", business_model=camp.channel, source="camp",
+                    quantity=addon_qty, diagnostic_partner_id=addon.costs[0].diagnostic_partner_id,
+                ),
+            )
         diag = next(c.amount for c in pkg.costs if c.cost_type == "diagnostic") * attendees
         partner = partners[idx % 4]
         e = Expense(

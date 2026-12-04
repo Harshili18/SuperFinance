@@ -1395,10 +1395,85 @@ def revenue_ledger(db: Session, f: Filters) -> dict:
     by_channel = group_sum(db, f, ["revenue"], Transaction.channel)
     by_camp_raw = group_sum(db, f, ["revenue"], Transaction.camp_id)
     camp_ids = [r["key"] for r in by_camp_raw if r["key"] != "unassigned"]
-    camp_names = {
-        c.id: c.name
+    camps = {
+        c.id: c
         for c in db.scalars(select(Camp).where(Camp.id.in_(camp_ids))).all()
     } if camp_ids else {}
+
+    # Money-in lines + package attribution per camp (period-filtered)
+    lines_by_camp: dict[str, list[dict]] = {cid: [] for cid in camp_ids}
+    pkg_amt: dict[str, dict[str, Decimal]] = {cid: {} for cid in camp_ids}
+    if camp_ids:
+        stmt = apply_dims(
+            select(Transaction).where(
+                Transaction.txn_type == "revenue",
+                Transaction.status == "posted",
+                Transaction.camp_id.in_(camp_ids),
+            ),
+            f,
+        ).order_by(Transaction.txn_date.desc(), Transaction.created_at.desc())
+        rev_rows = db.scalars(stmt).all()
+        for t in rev_rows:
+            cid = t.camp_id
+            if not cid:
+                continue
+            amt = D(t.net_amount)
+            lines_by_camp.setdefault(cid, []).append({
+                "id": t.id,
+                "date": t.txn_date.isoformat(),
+                "description": t.description or "Revenue",
+                "amount": money(amt),
+                "package_id": t.package_id,
+                "status": t.payment_status,
+            })
+            if t.package_id:
+                bucket = pkg_amt.setdefault(cid, {})
+                bucket[t.package_id] = bucket.get(t.package_id, D0) + amt
+
+    all_pkg_ids = {pid for camps_map in pkg_amt.values() for pid in camps_map}
+    packages = {
+        p.id: p.name
+        for p in db.scalars(select(Package).where(Package.id.in_(all_pkg_ids))).all()
+    } if all_pkg_ids else {}
+
+    by_camp = []
+    for r in sorted(by_camp_raw, key=lambda x: -x["amount"]):
+        key = r["key"]
+        if key == "unassigned":
+            by_camp.append({
+                "key": key,
+                "label": "Unassigned",
+                "amount": r["amount"],
+                "package_id": None,
+                "package": None,
+                "tests": 0,
+                "money_in_count": 0,
+                "money_in": [],
+            })
+            continue
+        camp = camps.get(key)
+        lines = lines_by_camp.get(key) or []
+        # Primary package = highest revenue attribution; fall back to first line
+        primary_pkg = None
+        pkg_map = pkg_amt.get(key) or {}
+        if pkg_map:
+            primary_pkg = max(pkg_map.items(), key=lambda kv: kv[1])[0]
+        elif lines:
+            primary_pkg = next((ln["package_id"] for ln in lines if ln.get("package_id")), None)
+        # Attach package names onto money-in lines for the dropdown
+        for ln in lines:
+            ln["package"] = packages.get(ln["package_id"]) if ln.get("package_id") else None
+        by_camp.append({
+            "key": key,
+            "label": camp.name if camp else key,
+            "amount": r["amount"],
+            "package_id": primary_pkg,
+            "package": packages.get(primary_pkg) if primary_pkg else None,
+            "tests": int(camp.actual_attendees or 0) if camp else 0,
+            "money_in_count": len(lines),
+            "money_in": lines,
+        })
+
     buckets = {str(r["key"]): r["amount"] for r in by_channel}
     return {
         "total": money(net_revenue(db, f)),
@@ -1407,10 +1482,7 @@ def revenue_ledger(db: Session, f: Filters) -> dict:
         "by_client": group_sum(db, f, ["revenue"], Transaction.client_id),
         "by_package": group_sum(db, f, ["revenue"], Transaction.package_id),
         "by_category": group_sum(db, f, ["revenue"], Transaction.category),
-        "by_camp": [
-            {"key": r["key"], "label": camp_names.get(r["key"], r["key"] if r["key"] != "unassigned" else "Unassigned"), "amount": r["amount"]}
-            for r in sorted(by_camp_raw, key=lambda x: -x["amount"])
-        ],
+        "by_camp": by_camp,
         "by_month": [{"key": r["month"], "amount": r["amount"]} for r in monthly_series(db, f, ["revenue"])],
     }
 

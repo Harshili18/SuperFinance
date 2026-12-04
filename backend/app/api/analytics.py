@@ -155,7 +155,11 @@ def report_rev_ledger(db: Session = Depends(get_db), user: User = Depends(curren
     data = F.revenue_ledger(db, f)
     data["by_client"] = _named(db, data["by_client"], Client, user.org_id)
     data["by_package"] = _named(db, data["by_package"], Package, user.org_id)
-    data["by_camp"] = _named(db, data.get("by_camp") or [], Camp, user.org_id)
+    # by_camp is already enriched (package, tests, money_in) — only fill missing labels
+    data["by_camp"] = [
+        {**r, "label": r.get("label") or (r["key"] if r["key"] != "unassigned" else "Unassigned")}
+        for r in (data.get("by_camp") or [])
+    ]
     return data
 
 

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "../lib/api";
@@ -36,13 +36,31 @@ type RevRow = {
 
 type NamedAmt = { key: string; label?: string; amount: number };
 
+type CampMoneyIn = {
+  id: string;
+  date: string;
+  description: string;
+  amount: number;
+  package_id?: string | null;
+  package?: string | null;
+  status?: string | null;
+};
+
+type CampRevRow = NamedAmt & {
+  package_id?: string | null;
+  package?: string | null;
+  tests?: number;
+  money_in_count?: number;
+  money_in?: CampMoneyIn[];
+};
+
 type RevenueReport = {
   total: number;
   buckets: Record<string, number>;
   by_channel: NamedAmt[];
   by_client: NamedAmt[];
   by_package: NamedAmt[];
-  by_camp: NamedAmt[];
+  by_camp: CampRevRow[];
   by_month: { key: string; amount: number }[];
 };
 
@@ -204,10 +222,12 @@ export function Revenue() {
   const campRows = useMemo(
     () =>
       [...(br?.by_camp || [])]
-        .filter((r) => r.amount > 0)
+        .filter((r) => r.amount > 0 && r.key !== "unassigned")
         .sort((a, b) => b.amount - a.amount),
     [br?.by_camp],
   );
+
+  const [expandedCamp, setExpandedCamp] = useState<string | null>(null);
 
   const b2cPackageRows = useMemo(() => {
     const map = new Map<string, { id: string; label: string; sales: number; amount: number }>();
@@ -405,31 +425,13 @@ export function Revenue() {
         {bucket === "b2b" ? (
           <section className="surface-card mt-3 p-3.5 md:p-4">
             <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Camp-wise revenue</h2>
-            <p className="mb-2.5 text-xs text-muted-foreground">Highest-revenue camps first</p>
-            <DataTable
-              rows={campRows.map((r) => ({ ...r, id: r.key })) as unknown as Record<string, unknown>[]}
-              empty="No camp revenue in this period."
-              columns={[
-                {
-                  key: "label",
-                  label: "Camp",
-                  render: (r) => {
-                    const name = campDisplayName(String(r.label || r.key));
-                    if (r.key === "unassigned") return name;
-                    return (
-                      <Link to={`/camps/${String(r.key)}`} className="font-medium text-primary hover:underline">
-                        {name}
-                      </Link>
-                    );
-                  },
-                },
-                {
-                  key: "amount",
-                  label: "Revenue",
-                  align: "right",
-                  render: (r) => inr(Number(r.amount), false),
-                },
-              ]}
+            <p className="mb-2.5 text-xs text-muted-foreground">
+              Highest-revenue camps first — click a camp with multiple money-in lines to expand the breakdown
+            </p>
+            <CampWiseRevenueTable
+              rows={campRows}
+              expandedId={expandedCamp}
+              onToggle={(id) => setExpandedCamp((cur) => (cur === id ? null : id))}
             />
           </section>
         ) : null}
@@ -578,6 +580,118 @@ export function Revenue() {
           </section>
         ) : null}
       </section>
+    </div>
+  );
+}
+
+function CampWiseRevenueTable({
+  rows,
+  expandedId,
+  onToggle,
+}: {
+  rows: CampRevRow[];
+  expandedId: string | null;
+  onToggle: (id: string) => void;
+}) {
+  if (!rows.length) {
+    return (
+      <div className="rounded-2xl border border-dashed border-border bg-surface-soft px-4 py-8 text-center text-sm text-muted-foreground">
+        No camp revenue in this period.
+      </div>
+    );
+  }
+
+  return (
+    <div className="min-w-0 overflow-x-auto">
+      <table className="w-full min-w-[720px] text-left text-sm">
+        <thead>
+          <tr className="border-b border-border/80">
+            <th className="bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+              Camp
+            </th>
+            <th className="bg-surface-soft/80 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+              Package
+            </th>
+            <th className="bg-surface-soft/80 px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+              Tests
+            </th>
+            <th className="bg-surface-soft/80 px-3 py-2.5 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+              Revenue
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => {
+            const name = campDisplayName(String(r.label || r.key));
+            const moneyIn = r.money_in || [];
+            const canExpand = moneyIn.length > 1;
+            const open = expandedId === r.key && canExpand;
+            const tests = Number(r.tests) || 0;
+
+            return (
+              <Fragment key={r.key}>
+                <tr className="border-b border-border/50 last:border-0 hover:bg-surface-soft/60">
+                  <td className="px-3 py-2.5">
+                    {canExpand ? (
+                      <div className="flex min-w-0 items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => onToggle(r.key)}
+                          className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-left font-medium text-primary hover:underline"
+                          aria-expanded={open}
+                        >
+                          <span className="inline-block w-3 shrink-0 text-xs text-muted-foreground" aria-hidden>
+                            {open ? "▾" : "▸"}
+                          </span>
+                          <span className="truncate">{name}</span>
+                          <span className="shrink-0 text-[10px] font-normal text-muted-foreground">
+                            ({moneyIn.length})
+                          </span>
+                        </button>
+                        <Link
+                          to={`/camps/${r.key}`}
+                          className="shrink-0 text-[10px] font-semibold text-muted-foreground hover:text-primary"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          Open
+                        </Link>
+                      </div>
+                    ) : (
+                      <Link to={`/camps/${r.key}`} className="font-medium text-primary hover:underline">
+                        {name}
+                      </Link>
+                    )}
+                  </td>
+                  <td className="max-w-[220px] truncate px-3 py-2.5 text-foreground/90" title={r.package || undefined}>
+                    {r.package || "—"}
+                  </td>
+                  <td className="num px-3 py-2.5 text-right font-medium">
+                    {tests > 0 ? tests.toLocaleString("en-IN") : "—"}
+                  </td>
+                  <td className="num px-3 py-2.5 text-right font-medium">{inr(Number(r.amount), false)}</td>
+                </tr>
+                {open
+                  ? moneyIn.map((line) => (
+                      <tr key={line.id} className="border-b border-border/40 bg-surface-soft/40 last:border-0">
+                        <td className="px-3 py-2 pl-9 text-xs text-muted-foreground">
+                          <div className="font-medium text-foreground/80">{line.description || "Revenue"}</div>
+                          <div className="mt-0.5">{line.date}</div>
+                        </td>
+                        <td className="max-w-[220px] truncate px-3 py-2 text-xs text-muted-foreground">
+                          {line.package || "—"}
+                        </td>
+                        <td className="px-3 py-2 text-right text-xs text-muted-foreground">—</td>
+                        <td className="num px-3 py-2 text-right text-xs font-medium">
+                          {inr(Number(line.amount), false)}
+                        </td>
+                      </tr>
+                    ))
+                  : null}
+              </Fragment>
+            );
+          })}
+        </tbody>
+      </table>
     </div>
   );
 }
