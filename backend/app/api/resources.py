@@ -24,9 +24,20 @@ from app.models import (
     User,
     Vendor,
 )
-from app.schemas import CampIn, CampTravellerIn, ClientIn, ClinicianIn, EmployeeIn, PackageIn, PartnerIn
+from decimal import Decimal
+
+from app.schemas import CampIn, CampTravellerIn, CityIn, ClientIn, ClinicianIn, EmployeeIn, PackageIn, PartnerIn
 from app.services.finance import Filters, camp_pnl, camps_with_pnl, package_actuals, package_unit_economics
-from app.services.ledger import audit
+from app.services.ledger import CATEGORY_ACCOUNT, REVENUE_ACCOUNT, audit, post_transaction
+
+_CAMP_MONEY_KEYS = (
+    "revenue",
+    "cost_labs",
+    "cost_phlebos",
+    "cost_experts",
+    "cost_employees",
+    "cost_other",
+)
 
 router = APIRouter(tags=["resources"])
 
@@ -70,13 +81,67 @@ def _camp_city_payload(db: Session, camp: Camp) -> dict:
 
 def _normalize_camp_body(body: CampIn) -> dict:
     data = body.model_dump()
+    for key in _CAMP_MONEY_KEYS:
+        data.pop(key, None)
     city_ids = data.pop("city_ids", None)
     if city_ids is None:
         city_ids = [data["city_id"]] if data.get("city_id") else []
     ids = list(dict.fromkeys([str(x) for x in city_ids if x]))
     data["city_id"] = ids[0] if ids else None
     data["city_ids"] = json.dumps(ids) if ids else None
+    if data.get("end_date") and data.get("camp_date") and data["end_date"] < data["camp_date"]:
+        raise HTTPException(400, "End date cannot be before start date.")
     return data
+
+
+def _post_camp_seed_money(db: Session, *, camp: Camp, body: CampIn, user: User) -> None:
+    """Post money-in / money-out figures entered at camp creation onto the ledger."""
+    dims = {"camp_id": camp.id, "city_id": camp.city_id, "client_id": camp.client_id, "channel": "camp", "source": "camp_create"}
+    txn_date = camp.camp_date
+    rev = Decimal(str(body.revenue or 0))
+    if rev > 0:
+        post_transaction(
+            db,
+            org_id=user.org_id,
+            user_id=user.id,
+            txn_date=txn_date,
+            txn_type="revenue",
+            amount=rev,
+            account_code=REVENUE_ACCOUNT.get("camp", "4000"),
+            contra_code="1200",
+            net_amount=rev,
+            description=f"{camp.name} · camp revenue",
+            payment_status="unpaid",
+            category="camp",
+            dimensions=dims,
+        )
+    cost_lines = [
+        ("lab", body.cost_labs, "Labs"),
+        ("phlebotomist", body.cost_phlebos, "Phlebos"),
+        ("doctors", body.cost_experts, "Experts"),
+        ("staffing", body.cost_employees, "Employees / staff"),
+        ("miscellaneous", body.cost_other, "Other costs"),
+    ]
+    for category, raw, label in cost_lines:
+        amt = Decimal(str(raw or 0))
+        if amt <= 0:
+            continue
+        post_transaction(
+            db,
+            org_id=user.org_id,
+            user_id=user.id,
+            txn_date=txn_date,
+            txn_type="cogs",
+            amount=amt,
+            account_code=CATEGORY_ACCOUNT.get(category, "6900"),
+            contra_code="2000",
+            net_amount=amt,
+            description=f"{camp.name} · {label}",
+            payment_status="unpaid",
+            category=category,
+            cost_nature="direct",
+            dimensions=dims,
+        )
 
 
 @router.get("/lookups")
@@ -183,6 +248,7 @@ def list_camps(db: Session = Depends(get_db), user: User = Depends(current_user)
         **pnls[c.id],
         "camp_number": c.camp_number,
         "location": c.location,
+        "end_date": c.end_date.isoformat() if c.end_date else None,
         "start_time": c.start_time,
         "end_time": c.end_time,
         "expected_attendees": c.expected_attendees,
@@ -193,11 +259,30 @@ def list_camps(db: Session = Depends(get_db), user: User = Depends(current_user)
     } for c in rows]}
 
 
+@router.post("/cities")
+def create_city(body: CityIn, db: Session = Depends(get_db), user: User = Depends(require("create"))):
+    name = (body.name or "").strip()
+    if not name:
+        raise HTTPException(400, "City name is required.")
+    existing = db.scalar(
+        select(City).where(City.org_id == user.org_id, func.lower(City.name) == name.lower())
+    )
+    if existing:
+        return {"id": existing.id, "name": existing.name, "state": existing.state}
+    city = City(org_id=user.org_id, name=name, state=(body.state or None))
+    db.add(city)
+    db.commit()
+    db.refresh(city)
+    return {"id": city.id, "name": city.name, "state": city.state}
+
+
 @router.post("/camps")
 def create_camp(body: CampIn, db: Session = Depends(get_db), user: User = Depends(require("create"))):
     count = len(db.scalars(select(Camp.id).where(Camp.org_id == user.org_id)).all())
     camp = Camp(org_id=user.org_id, camp_number=f"CMP-{count+1:03d}", **_normalize_camp_body(body))
     db.add(camp)
+    db.flush()
+    _post_camp_seed_money(db, camp=camp, body=body, user=user)
     db.commit()
     db.refresh(camp)
     return camp_pnl(db, camp)
@@ -222,6 +307,7 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
     pnl.update(_camp_city_payload(db, camp))
     pnl["location"] = camp.location
     pnl["camp_number"] = camp.camp_number
+    pnl["end_date"] = camp.end_date.isoformat() if camp.end_date else None
     pnl["start_time"] = camp.start_time
     pnl["end_time"] = camp.end_time
     pnl["expected_attendees"] = camp.expected_attendees

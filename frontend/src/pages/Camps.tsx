@@ -19,20 +19,24 @@ type CampRow = {
   city_ids?: string[];
   city_id?: string | null;
   date: string;
+  end_date?: string | null;
   revenue: number;
   total_cost: number;
   net_profit: number;
   margin: number;
   roi: number;
-  status: string;
-  channel: string;
 };
+
+function formatDuration(start?: string | null, end?: string | null) {
+  if (!start) return "—";
+  if (!end || end === start) return start;
+  return `${start} → ${end}`;
+}
 
 export function Camps() {
   const nav = useNavigate();
   const { data: lu } = useLookups();
   const [open, setOpen] = useState(false);
-  const [statusFilter, setStatusFilter] = useState("");
   const [cityFilter, setCityFilter] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>(null);
   const [activeKpi, setActiveKpi] = useState<string | null>(null);
@@ -40,7 +44,6 @@ export function Camps() {
   const { data } = useQuery({ queryKey: ["camps"], queryFn: () => api<{ items: CampRow[] }>("/camps") });
   const rows = useMemo(() => {
     let list = data?.items || [];
-    if (statusFilter) list = list.filter((r) => r.status === statusFilter);
     if (cityFilter) {
       list = list.filter((r) => {
         const names = r.cities?.length
@@ -58,7 +61,7 @@ export function Camps() {
       list = [...list].sort((a, b) => Number(b[sortKey] || 0) - Number(a[sortKey] || 0));
     }
     return list;
-  }, [data, statusFilter, cityFilter, sortKey]);
+  }, [data, cityFilter, sortKey]);
 
   const totals = useMemo(() => {
     const revenue = rows.reduce((s, r) => s + Number(r.revenue || 0), 0);
@@ -84,22 +87,6 @@ export function Camps() {
         subtitle="Revenue, cost, profit % and ROI from camp-linked money in and money out. Click a card to see the camps behind it."
         actions={
           <>
-            <div className="w-[9.5rem]">
-              <CreatableSelect
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={[
-                  { value: "planned", label: "Planned" },
-                  { value: "confirmed", label: "Confirmed" },
-                  { value: "in_progress", label: "In progress" },
-                  { value: "completed", label: "Completed" },
-                  { value: "cancelled", label: "Cancelled" },
-                ]}
-                emptyOption="All statuses"
-                allowCreate={false}
-                placeholder="Status…"
-              />
-            </div>
             <div className="w-[8.5rem]">
               <CreatableSelect
                 value={cityFilter}
@@ -194,7 +181,11 @@ export function Camps() {
                   ? r.cities.join(", ")
                   : String(r.city || "—"),
             },
-            { key: "date", label: "Date" },
+            {
+              key: "date",
+              label: "Duration",
+              render: (r) => formatDuration(r.date, r.end_date),
+            },
             { key: "revenue", label: "Revenue", align: "right", render: (r) => inr(Number(r.revenue)) },
             { key: "total_cost", label: "Cost", align: "right", render: (r) => inr(Number(r.total_cost)) },
             {
@@ -205,7 +196,6 @@ export function Camps() {
             },
             { key: "margin", label: "Margin", align: "right", render: (r) => pct(Number(r.margin)) },
             { key: "roi", label: "ROI", align: "right", render: (r) => <span title="Camp profit ÷ investment × 100">{pct(Number(r.roi))}</span> },
-            { key: "status", label: "Status" },
           ]}
         />
       </section>

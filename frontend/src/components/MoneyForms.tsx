@@ -2100,71 +2100,87 @@ export type CampInitial = {
   name: string;
   date?: string;
   camp_date?: string;
-  location?: string | null;
+  end_date?: string | null;
   city_id?: string | null;
   city_ids?: string[] | null;
   client_id?: string | null;
-  start_time?: string | null;
-  end_time?: string | null;
-  channel?: string;
-  expected_attendees?: number;
-  expected_revenue?: number;
-  budget?: number;
   notes?: string | null;
-  status?: string;
-  camp_type?: string;
 };
 
 export function CampDataForm({ initial, onDone }: { initial?: CampInitial; onDone?: () => void }) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
   const isEdit = !!initial?.id;
+  const today = new Date().toISOString().slice(0, 10);
   const [name, setName] = useState(initial?.name || "");
-  const [date, setDate] = useState(initial?.date || initial?.camp_date || new Date().toISOString().slice(0, 10));
-  const [location, setLocation] = useState(initial?.location || "");
+  const [startDate, setStartDate] = useState(initial?.date || initial?.camp_date || today);
+  const [endDate, setEndDate] = useState(initial?.end_date || initial?.date || initial?.camp_date || today);
   const [cityIds, setCityIds] = useState<string[]>(() => {
     if (initial?.city_ids?.length) return [...initial.city_ids];
     return initial?.city_id ? [initial.city_id] : [];
   });
-  const [startTime, setStartTime] = useState(initial?.start_time || "");
-  const [endTime, setEndTime] = useState(initial?.end_time || "");
-  const [channel, setChannel] = useState(initial?.channel || "b2b");
-  const [campType, setCampType] = useState(initial?.camp_type || "corporate");
-  const [status, setStatus] = useState(initial?.status || "planned");
-  const [attendees, setAttendees] = useState(initial?.expected_attendees != null ? String(initial.expected_attendees) : "");
-  const [expectedRevenue, setExpectedRevenue] = useState(
-    initial?.expected_revenue != null ? String(initial.expected_revenue) : "",
-  );
-  const [budget, setBudget] = useState(initial?.budget != null ? String(initial.budget) : "");
+  const [newCity, setNewCity] = useState("");
+  const [revenue, setRevenue] = useState("");
+  const [costLabs, setCostLabs] = useState("");
+  const [costPhlebos, setCostPhlebos] = useState("");
+  const [costExperts, setCostExperts] = useState("");
+  const [costEmployees, setCostEmployees] = useState("");
+  const [costOther, setCostOther] = useState("");
   const [notes, setNotes] = useState(initial?.notes || "");
-  const mut = useMutation({
-    mutationFn: () =>
-      api(isEdit ? `/camps/${initial!.id}` : "/camps", {
-        method: isEdit ? "PATCH" : "POST",
-        body: JSON.stringify({
-          name,
-          camp_date: date,
-          location: location || null,
-          city_ids: cityIds,
-          city_id: cityIds[0] || null,
-          client_id: initial?.client_id || null,
-          start_time: startTime || null,
-          end_time: endTime || null,
-          channel,
-          expected_attendees: Number(attendees || 0),
-          expected_revenue: Number(expectedRevenue || 0),
-          budget: Number(budget || 0),
-          notes: notes || null,
-          status,
-          camp_type: campType,
-        }),
+
+  const moneyOut =
+    Number(costLabs || 0) +
+    Number(costPhlebos || 0) +
+    Number(costExperts || 0) +
+    Number(costEmployees || 0) +
+    Number(costOther || 0);
+  const moneyIn = Number(revenue || 0);
+  const profit = moneyIn - moneyOut;
+
+  const addCity = useMutation({
+    mutationFn: (name: string) =>
+      api<{ id: string; name: string }>("/cities", {
+        method: "POST",
+        body: JSON.stringify({ name }),
       }),
+    onSuccess: (city) => {
+      qc.invalidateQueries({ queryKey: ["lookups"] });
+      setCityIds((ids) => (ids.includes(city.id) ? ids : [...ids, city.id]));
+      setNewCity("");
+    },
+  });
+
+  const mut = useMutation({
+    mutationFn: () => {
+      const payload: Record<string, unknown> = {
+        name,
+        camp_date: startDate,
+        end_date: endDate || startDate,
+        city_ids: cityIds,
+        city_id: cityIds[0] || null,
+        client_id: initial?.client_id || null,
+        notes: notes || null,
+      };
+      if (!isEdit) {
+        payload.revenue = Number(revenue || 0);
+        payload.cost_labs = Number(costLabs || 0);
+        payload.cost_phlebos = Number(costPhlebos || 0);
+        payload.cost_experts = Number(costExperts || 0);
+        payload.cost_employees = Number(costEmployees || 0);
+        payload.cost_other = Number(costOther || 0);
+      }
+      return api(isEdit ? `/camps/${initial!.id}` : "/camps", {
+        method: isEdit ? "PATCH" : "POST",
+        body: JSON.stringify(payload),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["camps"] });
       qc.invalidateQueries({ queryKey: ["lookups"] });
       onDone?.();
     },
   });
+
   return (
     <PanelForm
       title={isEdit ? "Edit camp" : "New camp"}
@@ -2176,76 +2192,94 @@ export function CampDataForm({ initial, onDone }: { initial?: CampInitial; onDon
       <Field label="Camp name">
         <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Orbit BFSI" required />
       </Field>
-      <Field label="Camp date">
-        <input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+      <Field label="Start date">
+        <input className={inputClass} type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} required />
       </Field>
-      <Field label="Status">
-        <CreatableSelect
-          value={status}
-          onChange={setStatus}
-          options={[
-            { value: "planned", label: "Planned" },
-            { value: "confirmed", label: "Confirmed" },
-            { value: "in_progress", label: "In progress" },
-            { value: "completed", label: "Completed" },
-            { value: "cancelled", label: "Cancelled" },
-          ]}
-          allowCreate={false}
-          placeholder="Status…"
-        />
-      </Field>
-      <Field label="Channel">
-        <CreatableSelect
-          value={channel}
-          onChange={setChannel}
-          options={mergeCreatableOptions(
-            [["b2b", "B2B"], ["b2c", "B2C"]] as const,
-            lu?.revenue_channels,
-          )}
-          placeholder="Type or select channel…"
+      <Field label="End date">
+        <input
+          className={inputClass}
+          type="date"
+          value={endDate}
+          min={startDate}
+          onChange={(e) => setEndDate(e.target.value)}
           required
         />
       </Field>
-      <Field label="Camp type">
-        <CreatableSelect
-          value={campType}
-          onChange={setCampType}
-          options={[
-            { value: "corporate", label: "Corporate" },
-            { value: "community", label: "Community" },
-            { value: "campus", label: "Campus" },
-            { value: "retail", label: "Retail" },
-          ]}
-          allowCreate={false}
-          placeholder="Type…"
-        />
-      </Field>
-      <Field label="Location / venue">
-        <input className={inputClass} value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Venue / address" />
-      </Field>
+
       <div className="md:col-span-2 lg:col-span-3">
         <Field label="Cities">
-          <div className="space-y-1.5">
+          <div className="space-y-2">
             <MultiChips
               value={cityIds}
               onChange={setCityIds}
               options={(lu?.cities || []).map((c) => ({ id: c.id, label: c.name }))}
             />
-            <p className="text-[11px] text-muted-foreground">Select one or more — multi-city camps stay as a single row.</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                className={inputClass + " max-w-xs"}
+                value={newCity}
+                onChange={(e) => setNewCity(e.target.value)}
+                placeholder="Add a city…"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    if (newCity.trim()) addCity.mutate(newCity.trim());
+                  }
+                }}
+              />
+              <button
+                type="button"
+                className="btn-secondary h-10"
+                disabled={!newCity.trim() || addCity.isPending}
+                onClick={() => addCity.mutate(newCity.trim())}
+              >
+                {addCity.isPending ? "Adding…" : "Add city"}
+              </button>
+            </div>
+            {addCity.isError ? (
+              <p className="text-xs text-negative">{(addCity.error as Error).message}</p>
+            ) : null}
           </div>
         </Field>
       </div>
-      <Field label="Start time"><input className={inputClass} type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} /></Field>
-      <Field label="End time"><input className={inputClass} type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} /></Field>
-      <Field label="Expected attendees">
-        <input className={inputClass} type="number" min="0" value={attendees} onChange={(e) => setAttendees(e.target.value)} />
-      </Field>
-      <Field label="Expected revenue (₹)">
-        <input className={inputClass} type="number" min="0" value={expectedRevenue} onChange={(e) => setExpectedRevenue(e.target.value)} />
-      </Field>
-      <Field label="Budget (₹)">
-        <input className={inputClass} type="number" min="0" value={budget} onChange={(e) => setBudget(e.target.value)} />
-      </Field>
+
+      {!isEdit ? (
+        <>
+          <div className="md:col-span-2 lg:col-span-3 mt-1 border-t border-border pt-3">
+            <p className="text-xs font-semibold tracking-tight text-foreground">Money in</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Feeds the Revenue column on the camps table. Detailed lines can be added later on the camp page.</p>
+          </div>
+          <Field label="Revenue (₹)">
+            <input className={inputClass} type="number" min="0" step="0.01" value={revenue} onChange={(e) => setRevenue(e.target.value)} placeholder="0" />
+          </Field>
+
+          <div className="md:col-span-2 lg:col-span-3 mt-1 border-t border-border pt-3">
+            <p className="text-xs font-semibold tracking-tight text-foreground">Money out</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Labs, phlebos, experts and staff costs — summed into Cost / Profit / ROI on the table.</p>
+          </div>
+          <Field label="Labs (₹)">
+            <input className={inputClass} type="number" min="0" step="0.01" value={costLabs} onChange={(e) => setCostLabs(e.target.value)} placeholder="0" />
+          </Field>
+          <Field label="Phlebos (₹)">
+            <input className={inputClass} type="number" min="0" step="0.01" value={costPhlebos} onChange={(e) => setCostPhlebos(e.target.value)} placeholder="0" />
+          </Field>
+          <Field label="Experts (₹)">
+            <input className={inputClass} type="number" min="0" step="0.01" value={costExperts} onChange={(e) => setCostExperts(e.target.value)} placeholder="0" />
+          </Field>
+          <Field label="Employees / staff (₹)">
+            <input className={inputClass} type="number" min="0" step="0.01" value={costEmployees} onChange={(e) => setCostEmployees(e.target.value)} placeholder="0" />
+          </Field>
+          <Field label="Other costs (₹)">
+            <input className={inputClass} type="number" min="0" step="0.01" value={costOther} onChange={(e) => setCostOther(e.target.value)} placeholder="0" />
+          </Field>
+          <div className="md:col-span-2 lg:col-span-3 rounded-xl bg-muted/50 px-3 py-2 text-xs text-muted-foreground">
+            Money out total <span className="font-semibold text-foreground">{inrExact(moneyOut)}</span>
+            {" · "}
+            Profit <span className={`font-semibold ${profit >= 0 ? "text-foreground" : "text-negative"}`}>{inrExact(profit)}</span>
+          </div>
+        </>
+      ) : null}
+
       <Field label="Notes">
         <input className={inputClass} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes" />
       </Field>

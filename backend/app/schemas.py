@@ -45,6 +45,7 @@ class CampIn(BaseModel):
     city_ids: list[str] | None = None
     location: str | None = None
     camp_date: date
+    end_date: date | None = None
     start_time: str | None = None
     end_time: str | None = None
     camp_type: str = "corporate"
@@ -55,6 +56,18 @@ class CampIn(BaseModel):
     budget: Decimal = 0
     status: str = "planned"
     notes: str | None = None
+    # Optional money-in / money-out posted on create (not stored on Camp itself)
+    revenue: Decimal | None = None
+    cost_labs: Decimal | None = None
+    cost_phlebos: Decimal | None = None
+    cost_experts: Decimal | None = None
+    cost_employees: Decimal | None = None
+    cost_other: Decimal | None = None
+
+
+class CityIn(BaseModel):
+    name: str
+    state: str | None = None
 
 
 class PackageCostIn(BaseModel):

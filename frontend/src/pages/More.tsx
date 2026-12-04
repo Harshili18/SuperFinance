@@ -984,15 +984,9 @@ export function SettingsPage() {
           client: string | null;
           city_id: string | null;
           client_id: string | null;
-          start_time: string | null;
-          end_time: string | null;
-          expected_attendees: number;
-          expected_revenue?: number;
-          budget: number;
+          end_date?: string | null;
           notes: string | null;
-          camp_type: string;
           status: string;
-          channel: string;
         }[];
       }>("/camps"),
     enabled: tab === "camps",
@@ -1141,19 +1135,11 @@ export function SettingsPage() {
             id: editingCamp.id,
             name: editingCamp.name,
             date: editingCamp.date,
-            location: editingCamp.location,
+            end_date: editingCamp.end_date,
             city_id: editingCamp.city_id,
             city_ids: editingCamp.city_ids,
             client_id: editingCamp.client_id,
-            start_time: editingCamp.start_time,
-            end_time: editingCamp.end_time,
-            channel: editingCamp.channel,
-            expected_attendees: editingCamp.expected_attendees,
-            expected_revenue: Number(editingCamp.expected_revenue || 0),
-            budget: Number(editingCamp.budget || 0),
             notes: editingCamp.notes,
-            status: editingCamp.status,
-            camp_type: editingCamp.camp_type,
           }}
           onDone={closePanel}
         />
@@ -1226,8 +1212,17 @@ export function SettingsPage() {
           empty="No camps yet. Add your first camp."
           columns={[
             { key: "name", label: "Camp name" },
-            { key: "date", label: "Date" },
-            { key: "location", label: "Location", render: (r) => String(r.location || "—") },
+            {
+              key: "date",
+              label: "Duration",
+              render: (r) => {
+                const start = String(r.date || "");
+                const end = r.end_date ? String(r.end_date) : "";
+                if (!start) return "—";
+                if (!end || end === start) return start;
+                return `${start} → ${end}`;
+              },
+            },
             {
               key: "city",
               label: "Cities",
@@ -1236,8 +1231,6 @@ export function SettingsPage() {
                   ? (r.cities as string[]).join(", ")
                   : String(r.city || "—"),
             },
-            { key: "channel", label: "Channel" },
-            { key: "status", label: "Status" },
             {
               key: "id",
               label: "",

@@ -94,6 +94,7 @@ def _ensure_columns_inner() -> None:
         ("transactions", "clinician_id", "ALTER TABLE transactions ADD COLUMN clinician_id VARCHAR(36)"),
         ("transactions", "quantity", "ALTER TABLE transactions ADD COLUMN quantity NUMERIC(12, 2) DEFAULT 1"),
         ("camps", "city_ids", "ALTER TABLE camps ADD COLUMN city_ids TEXT"),
+        ("camps", "end_date", "ALTER TABLE camps ADD COLUMN end_date DATE"),
     ]
     dialect = engine.dialect.name
     with engine.begin() as conn:

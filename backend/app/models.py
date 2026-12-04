@@ -204,7 +204,8 @@ class Camp(Base):
     # JSON array of city ids when a camp spans multiple cities (city_id = primary / first)
     city_ids: Mapped[str | None] = mapped_column(Text)
     location: Mapped[str | None] = mapped_column(String(200))
-    camp_date: Mapped[date] = mapped_column(Date, index=True)
+    camp_date: Mapped[date] = mapped_column(Date, index=True)  # start date
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True, index=True)
     start_time: Mapped[str | None] = mapped_column(String(10))
     end_time: Mapped[str | None] = mapped_column(String(10))
     camp_type: Mapped[str] = mapped_column(String(40), default="corporate")
