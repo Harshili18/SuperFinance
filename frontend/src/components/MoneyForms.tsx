@@ -6,6 +6,7 @@ import { inrExact } from "../lib/format";
 import {
   CreatableSelect,
   Field,
+  MultiChips,
   PanelForm,
   inputClass,
   mergeCreatableOptions,
@@ -2101,11 +2102,13 @@ export type CampInitial = {
   camp_date?: string;
   location?: string | null;
   city_id?: string | null;
+  city_ids?: string[] | null;
   client_id?: string | null;
   start_time?: string | null;
   end_time?: string | null;
   channel?: string;
   expected_attendees?: number;
+  expected_revenue?: number;
   budget?: number;
   notes?: string | null;
   status?: string;
@@ -2119,12 +2122,19 @@ export function CampDataForm({ initial, onDone }: { initial?: CampInitial; onDon
   const [name, setName] = useState(initial?.name || "");
   const [date, setDate] = useState(initial?.date || initial?.camp_date || new Date().toISOString().slice(0, 10));
   const [location, setLocation] = useState(initial?.location || "");
-  const [city, setCity] = useState(initial?.city_id || "");
-  const [client, setClient] = useState(initial?.client_id || "");
+  const [cityIds, setCityIds] = useState<string[]>(() => {
+    if (initial?.city_ids?.length) return [...initial.city_ids];
+    return initial?.city_id ? [initial.city_id] : [];
+  });
   const [startTime, setStartTime] = useState(initial?.start_time || "");
   const [endTime, setEndTime] = useState(initial?.end_time || "");
   const [channel, setChannel] = useState(initial?.channel || "b2b");
+  const [campType, setCampType] = useState(initial?.camp_type || "corporate");
+  const [status, setStatus] = useState(initial?.status || "planned");
   const [attendees, setAttendees] = useState(initial?.expected_attendees != null ? String(initial.expected_attendees) : "");
+  const [expectedRevenue, setExpectedRevenue] = useState(
+    initial?.expected_revenue != null ? String(initial.expected_revenue) : "",
+  );
   const [budget, setBudget] = useState(initial?.budget != null ? String(initial.budget) : "");
   const [notes, setNotes] = useState(initial?.notes || "");
   const mut = useMutation({
@@ -2135,16 +2145,18 @@ export function CampDataForm({ initial, onDone }: { initial?: CampInitial; onDon
           name,
           camp_date: date,
           location: location || null,
-          city_id: city || null,
-          client_id: client || null,
+          city_ids: cityIds,
+          city_id: cityIds[0] || null,
+          client_id: initial?.client_id || null,
           start_time: startTime || null,
           end_time: endTime || null,
           channel,
           expected_attendees: Number(attendees || 0),
+          expected_revenue: Number(expectedRevenue || 0),
           budget: Number(budget || 0),
           notes: notes || null,
-          status: initial?.status || "planned",
-          camp_type: initial?.camp_type || "corporate",
+          status,
+          camp_type: campType,
         }),
       }),
     onSuccess: () => {
@@ -2155,33 +2167,31 @@ export function CampDataForm({ initial, onDone }: { initial?: CampInitial; onDon
   });
   return (
     <PanelForm
-      title={isEdit ? "Edit camp" : "Add camp"}
-      submit={isEdit ? "Save changes" : "Save camp"}
+      title={isEdit ? "Edit camp" : "New camp"}
+      submit={isEdit ? "Save changes" : "Create camp"}
       busy={mut.isPending}
       onSubmit={(e) => { e.preventDefault(); mut.mutate(); }}
       onCancel={onDone}
     >
-      <Field label="Camp name"><input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} required /></Field>
-      <Field label="Camp date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
-      <Field label="Location"><input className={inputClass} value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Venue / address" /></Field>
-      <Field label="City">
-        <CreatableSelect
-          value={city}
-          onChange={setCity}
-          options={toOptions(lu?.cities)}
-          emptyOption="Select city"
-          allowCreate={false}
-          placeholder="Type city…"
-        />
+      <Field label="Camp name">
+        <input className={inputClass} value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Orbit BFSI" required />
       </Field>
-      <Field label="Client">
+      <Field label="Camp date">
+        <input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+      </Field>
+      <Field label="Status">
         <CreatableSelect
-          value={client}
-          onChange={setClient}
-          options={toOptions(lu?.clients)}
-          emptyOption="Select client"
+          value={status}
+          onChange={setStatus}
+          options={[
+            { value: "planned", label: "Planned" },
+            { value: "confirmed", label: "Confirmed" },
+            { value: "in_progress", label: "In progress" },
+            { value: "completed", label: "Completed" },
+            { value: "cancelled", label: "Cancelled" },
+          ]}
           allowCreate={false}
-          placeholder="Type client…"
+          placeholder="Status…"
         />
       </Field>
       <Field label="Channel">
@@ -2196,11 +2206,49 @@ export function CampDataForm({ initial, onDone }: { initial?: CampInitial; onDon
           required
         />
       </Field>
+      <Field label="Camp type">
+        <CreatableSelect
+          value={campType}
+          onChange={setCampType}
+          options={[
+            { value: "corporate", label: "Corporate" },
+            { value: "community", label: "Community" },
+            { value: "campus", label: "Campus" },
+            { value: "retail", label: "Retail" },
+          ]}
+          allowCreate={false}
+          placeholder="Type…"
+        />
+      </Field>
+      <Field label="Location / venue">
+        <input className={inputClass} value={location} onChange={(e) => setLocation(e.target.value)} placeholder="Venue / address" />
+      </Field>
+      <div className="md:col-span-2 lg:col-span-3">
+        <Field label="Cities">
+          <div className="space-y-1.5">
+            <MultiChips
+              value={cityIds}
+              onChange={setCityIds}
+              options={(lu?.cities || []).map((c) => ({ id: c.id, label: c.name }))}
+            />
+            <p className="text-[11px] text-muted-foreground">Select one or more — multi-city camps stay as a single row.</p>
+          </div>
+        </Field>
+      </div>
       <Field label="Start time"><input className={inputClass} type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} /></Field>
       <Field label="End time"><input className={inputClass} type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} /></Field>
-      <Field label="Expected attendees"><input className={inputClass} type="number" min="0" value={attendees} onChange={(e) => setAttendees(e.target.value)} /></Field>
-      <Field label="Budget (₹)"><input className={inputClass} type="number" min="0" value={budget} onChange={(e) => setBudget(e.target.value)} /></Field>
-      <Field label="Notes"><input className={inputClass} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes" /></Field>
+      <Field label="Expected attendees">
+        <input className={inputClass} type="number" min="0" value={attendees} onChange={(e) => setAttendees(e.target.value)} />
+      </Field>
+      <Field label="Expected revenue (₹)">
+        <input className={inputClass} type="number" min="0" value={expectedRevenue} onChange={(e) => setExpectedRevenue(e.target.value)} />
+      </Field>
+      <Field label="Budget (₹)">
+        <input className={inputClass} type="number" min="0" value={budget} onChange={(e) => setBudget(e.target.value)} />
+      </Field>
+      <Field label="Notes">
+        <input className={inputClass} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Optional notes" />
+      </Field>
       {mut.isError ? <p className="md:col-span-2 lg:col-span-3 text-xs text-negative">{(mut.error as Error).message}</p> : null}
     </PanelForm>
   );

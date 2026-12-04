@@ -42,6 +42,7 @@ class CampIn(BaseModel):
     name: str
     client_id: str | None = None
     city_id: str | None = None
+    city_ids: list[str] | None = None
     location: str | None = None
     camp_date: date
     start_time: str | None = None

@@ -39,6 +39,8 @@ type Detail = {
   camp_number: string;
   client: string | null;
   city: string | null;
+  cities?: string[];
+  city_ids?: string[];
   location: string | null;
   date: string;
   status: string;
@@ -124,7 +126,7 @@ export function CampDetail() {
       </button>
       <PageHeader
         title={data.name}
-        subtitle={`${data.camp_number} · ${data.city || "—"} · ${data.client || "B2C"} · ${data.date} · Click a card to see where the number comes from`}
+        subtitle={`${data.camp_number} · ${(data.cities?.length ? data.cities.join(", ") : data.city) || "—"} · ${data.date} · Click a card to see where the number comes from`}
         actions={
           <>
             <button

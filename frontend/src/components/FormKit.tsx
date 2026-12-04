@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { ChevronDown } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { api, apiUrl } from "../lib/api";
 
@@ -200,10 +201,12 @@ export function CreatableSelect({
     }
   };
 
+  const fieldClass = `${className || inputClass} pr-9`;
+
   return (
     <div ref={rootRef} className="relative min-w-0">
       <input
-        className={className || inputClass}
+        className={fieldClass}
         value={display}
         disabled={disabled}
         required={required && !value}
@@ -248,6 +251,12 @@ export function CreatableSelect({
           }, 120);
         }}
         onKeyDown={onKeyDown}
+      />
+      <ChevronDown
+        aria-hidden
+        className={`pointer-events-none absolute right-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground transition ${
+          open ? "rotate-180" : ""
+        } ${disabled ? "opacity-40" : ""}`}
       />
       {open && items.length > 0 ? (
         <ul
@@ -371,6 +380,43 @@ export function Chips({
           {o.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+/** Toggle chips for multi-select (e.g. camp cities). */
+export function MultiChips({
+  value,
+  onChange,
+  options,
+}: {
+  value: string[];
+  onChange: (v: string[]) => void;
+  options: { id: string; label: string }[];
+}) {
+  const selected = new Set(value);
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {options.map((o) => {
+        const on = selected.has(o.id);
+        return (
+          <button
+            key={o.id}
+            type="button"
+            onClick={() => {
+              if (on) onChange(value.filter((id) => id !== o.id));
+              else onChange([...value, o.id]);
+            }}
+            className={`h-8 shrink-0 rounded-full px-3.5 text-xs font-semibold transition ${
+              on
+                ? "bg-primary text-primary-foreground shadow-xs"
+                : "bg-card text-muted-foreground ring-1 ring-border hover:bg-muted hover:text-foreground"
+            }`}
+          >
+            {o.label}
+          </button>
+        );
+      })}
     </div>
   );
 }

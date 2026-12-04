@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { api } from "../lib/api";
@@ -6,7 +6,8 @@ import { inr, pct } from "../lib/format";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/AppShell";
 import { KpiCard } from "../components/KpiCard";
-import { CreatableSelect, downloadExport, inputClass, toOptions, useLookups } from "../components/FormKit";
+import { CampDataForm } from "../components/MoneyForms";
+import { CreatableSelect, downloadExport, useLookups } from "../components/FormKit";
 
 type SortKey = "name" | "revenue" | "total_cost" | "net_profit" | "roi" | "margin" | null;
 
@@ -14,7 +15,9 @@ type CampRow = {
   camp_id: string;
   name: string;
   city: string | null;
-  client: string | null;
+  cities?: string[];
+  city_ids?: string[];
+  city_id?: string | null;
   date: string;
   revenue: number;
   total_cost: number;
@@ -27,43 +30,35 @@ type CampRow = {
 
 export function Camps() {
   const nav = useNavigate();
-  const qc = useQueryClient();
   const { data: lu } = useLookups();
   const [open, setOpen] = useState(false);
-  const [name, setName] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [city, setCity] = useState("");
-  const [client, setClient] = useState("");
-  const [channel, setChannel] = useState("b2b");
   const [statusFilter, setStatusFilter] = useState("");
   const [cityFilter, setCityFilter] = useState("");
-  const [clientFilter, setClientFilter] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>(null);
   const [activeKpi, setActiveKpi] = useState<string | null>(null);
   const tableRef = useRef<HTMLElement | null>(null);
-  const create = useMutation({
-    mutationFn: () =>
-      api("/camps", {
-        method: "POST",
-        body: JSON.stringify({ name, camp_date: date, channel, status: "planned", city_id: city || null, client_id: client || null }),
-      }),
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["camps"] });
-      setOpen(false);
-      setName("");
-    },
-  });
   const { data } = useQuery({ queryKey: ["camps"], queryFn: () => api<{ items: CampRow[] }>("/camps") });
   const rows = useMemo(() => {
     let list = data?.items || [];
     if (statusFilter) list = list.filter((r) => r.status === statusFilter);
-    if (cityFilter) list = list.filter((r) => String(r.city || "") === cityFilter || String((r as CampRow & { city_id?: string }).city_id || "") === cityFilter);
-    if (clientFilter) list = list.filter((r) => String(r.client || "") === clientFilter || String((r as CampRow & { client_id?: string }).client_id || "") === clientFilter);
+    if (cityFilter) {
+      list = list.filter((r) => {
+        const names = r.cities?.length
+          ? r.cities
+          : String(r.city || "")
+              .split(",")
+              .map((s) => s.trim())
+              .filter(Boolean);
+        if (names.includes(cityFilter)) return true;
+        if (r.city_ids?.length && r.city_ids.includes(cityFilter)) return true;
+        return String(r.city_id || "") === cityFilter || String(r.city || "") === cityFilter;
+      });
+    }
     if (sortKey) {
       list = [...list].sort((a, b) => Number(b[sortKey] || 0) - Number(a[sortKey] || 0));
     }
     return list;
-  }, [data, statusFilter, cityFilter, clientFilter, sortKey]);
+  }, [data, statusFilter, cityFilter, sortKey]);
 
   const totals = useMemo(() => {
     const revenue = rows.reduce((s, r) => s + Number(r.revenue || 0), 0);
@@ -115,74 +110,13 @@ export function Camps() {
                 placeholder="City…"
               />
             </div>
-            <div className="w-[8.75rem]">
-              <CreatableSelect
-                value={clientFilter}
-                onChange={setClientFilter}
-                options={(lu?.clients || []).map((c) => ({ value: c.name, label: c.name }))}
-                emptyOption="All clients"
-                allowCreate={false}
-                placeholder="Client…"
-              />
-            </div>
             <button className="btn-secondary" onClick={() => downloadExport("camps")}>Export CSV</button>
             <button className="btn-primary" onClick={() => setOpen(true)}>New camp</button>
           </>
         }
       />
 
-      {open ? (
-        <form
-          className="surface-card flex flex-col gap-2 p-3.5"
-          onSubmit={(e) => { e.preventDefault(); create.mutate(); }}
-        >
-          <div className="flex flex-wrap gap-2">
-            <input className={inputClass + " min-w-[12rem] flex-1"} placeholder="Camp name" value={name} onChange={(e) => setName(e.target.value)} required />
-            <div className="min-w-[12rem] flex-1">
-              <CreatableSelect
-                className={inputClass}
-                value={client}
-                onChange={setClient}
-                options={toOptions(lu?.clients)}
-                emptyOption="Client"
-                allowCreate={false}
-                placeholder="Client…"
-              />
-            </div>
-          </div>
-          <div className="flex flex-wrap gap-2">
-            <div className="w-40">
-              <CreatableSelect
-                className={inputClass}
-                value={city}
-                onChange={setCity}
-                options={toOptions(lu?.cities)}
-                emptyOption="City"
-                allowCreate={false}
-                placeholder="City…"
-              />
-            </div>
-            <div className="w-28">
-              <CreatableSelect
-                className={inputClass}
-                value={channel}
-                onChange={setChannel}
-                options={[
-                  { value: "b2b", label: "B2B" },
-                  { value: "b2c", label: "B2C" },
-                ]}
-                allowCreate={false}
-                placeholder="Channel…"
-              />
-            </div>
-            <input className={inputClass + " w-auto"} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
-          </div>
-          <div className="flex gap-2">
-            <button className="btn-primary">Create</button>
-            <button type="button" className="btn-ghost" onClick={() => setOpen(false)}>Cancel</button>
-          </div>
-        </form>
-      ) : null}
+      {open ? <CampDataForm onDone={() => setOpen(false)} /> : null}
 
       <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
         <KpiCard
@@ -251,9 +185,15 @@ export function Camps() {
           onRow={(r) => nav(`/camps/${r.camp_id}`)}
           empty="No camps yet. Add your first camp."
           columns={[
-            { key: "name", label: "Camp" },
-            { key: "city", label: "City" },
-            { key: "client", label: "Client" },
+            { key: "name", label: "Camp name" },
+            {
+              key: "city",
+              label: "Cities",
+              render: (r) =>
+                r.cities?.length
+                  ? r.cities.join(", ")
+                  : String(r.city || "—"),
+            },
             { key: "date", label: "Date" },
             { key: "revenue", label: "Revenue", align: "right", render: (r) => inr(Number(r.revenue)) },
             { key: "total_cost", label: "Cost", align: "right", render: (r) => inr(Number(r.total_cost)) },

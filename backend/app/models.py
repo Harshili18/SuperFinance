@@ -201,6 +201,8 @@ class Camp(Base):
     name: Mapped[str] = mapped_column(String(200))
     client_id: Mapped[str | None] = mapped_column(ForeignKey("clients.id"), index=True)
     city_id: Mapped[str | None] = mapped_column(ForeignKey("cities.id"), index=True)
+    # JSON array of city ids when a camp spans multiple cities (city_id = primary / first)
+    city_ids: Mapped[str | None] = mapped_column(Text)
     location: Mapped[str | None] = mapped_column(String(200))
     camp_date: Mapped[date] = mapped_column(Date, index=True)
     start_time: Mapped[str | None] = mapped_column(String(10))

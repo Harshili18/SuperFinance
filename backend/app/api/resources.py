@@ -1,3 +1,5 @@
+import json
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, joinedload
@@ -31,6 +33,50 @@ router = APIRouter(tags=["resources"])
 
 def _page(q, page: int, page_size: int):
     return q.offset((page - 1) * page_size).limit(page_size)
+
+
+def _parse_city_ids(raw: str | None, primary: str | None = None) -> list[str]:
+    ids: list[str] = []
+    if raw:
+        try:
+            parsed = json.loads(raw)
+            if isinstance(parsed, list):
+                ids = [str(x) for x in parsed if x]
+            elif isinstance(parsed, str) and parsed:
+                ids = [parsed]
+        except (json.JSONDecodeError, TypeError):
+            ids = [x.strip() for x in raw.split(",") if x.strip()]
+    if primary and primary not in ids:
+        ids.insert(0, primary)
+    return list(dict.fromkeys(ids))
+
+
+def _camp_city_payload(db: Session, camp: Camp) -> dict:
+    ids = _parse_city_ids(camp.city_ids, camp.city_id)
+    names: list[str] = []
+    for cid in ids:
+        city = db.get(City, cid)
+        if city:
+            names.append(city.name)
+    if not names and camp.city:
+        names = [camp.city.name]
+    return {
+        "city_id": ids[0] if ids else camp.city_id,
+        "city_ids": ids,
+        "city": ", ".join(names) if names else None,
+        "cities": names,
+    }
+
+
+def _normalize_camp_body(body: CampIn) -> dict:
+    data = body.model_dump()
+    city_ids = data.pop("city_ids", None)
+    if city_ids is None:
+        city_ids = [data["city_id"]] if data.get("city_id") else []
+    ids = list(dict.fromkeys([str(x) for x in city_ids if x]))
+    data["city_id"] = ids[0] if ids else None
+    data["city_ids"] = json.dumps(ids) if ids else None
+    return data
 
 
 @router.get("/lookups")
@@ -143,14 +189,14 @@ def list_camps(db: Session = Depends(get_db), user: User = Depends(current_user)
         "camp_type": c.camp_type,
         "notes": c.notes,
         "client": c.client.name if c.client else None,
-        "city": c.city.name if c.city else None,
+        **_camp_city_payload(db, c),
     } for c in rows]}
 
 
 @router.post("/camps")
 def create_camp(body: CampIn, db: Session = Depends(get_db), user: User = Depends(require("create"))):
     count = len(db.scalars(select(Camp.id).where(Camp.org_id == user.org_id)).all())
-    camp = Camp(org_id=user.org_id, camp_number=f"CMP-{count+1:03d}", **body.model_dump())
+    camp = Camp(org_id=user.org_id, camp_number=f"CMP-{count+1:03d}", **_normalize_camp_body(body))
     db.add(camp)
     db.commit()
     db.refresh(camp)
@@ -173,7 +219,7 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
         for t in txns
     ]
     pnl["client"] = db.get(Client, camp.client_id).name if camp.client_id else None
-    pnl["city"] = db.get(City, camp.city_id).name if camp.city_id else None
+    pnl.update(_camp_city_payload(db, camp))
     pnl["location"] = camp.location
     pnl["camp_number"] = camp.camp_number
     pnl["start_time"] = camp.start_time
@@ -256,7 +302,7 @@ def update_camp(camp_id: str, body: CampIn, db: Session = Depends(get_db), user:
     camp = db.get(Camp, camp_id)
     if not camp or camp.org_id != user.org_id:
         raise HTTPException(404, "Camp not found.")
-    for k, v in body.model_dump().items():
+    for k, v in _normalize_camp_body(body).items():
         setattr(camp, k, v)
     db.commit()
     return camp_pnl(db, camp)

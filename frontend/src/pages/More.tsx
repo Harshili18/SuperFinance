@@ -979,12 +979,15 @@ export function SettingsPage() {
           date: string;
           location: string | null;
           city: string | null;
+          cities?: string[];
+          city_ids?: string[];
           client: string | null;
           city_id: string | null;
           client_id: string | null;
           start_time: string | null;
           end_time: string | null;
           expected_attendees: number;
+          expected_revenue?: number;
           budget: number;
           notes: string | null;
           camp_type: string;
@@ -1140,11 +1143,13 @@ export function SettingsPage() {
             date: editingCamp.date,
             location: editingCamp.location,
             city_id: editingCamp.city_id,
+            city_ids: editingCamp.city_ids,
             client_id: editingCamp.client_id,
             start_time: editingCamp.start_time,
             end_time: editingCamp.end_time,
             channel: editingCamp.channel,
             expected_attendees: editingCamp.expected_attendees,
+            expected_revenue: Number(editingCamp.expected_revenue || 0),
             budget: Number(editingCamp.budget || 0),
             notes: editingCamp.notes,
             status: editingCamp.status,
@@ -1220,11 +1225,17 @@ export function SettingsPage() {
           rows={campRows}
           empty="No camps yet. Add your first camp."
           columns={[
-            { key: "name", label: "Camp" },
+            { key: "name", label: "Camp name" },
             { key: "date", label: "Date" },
             { key: "location", label: "Location", render: (r) => String(r.location || "—") },
-            { key: "city", label: "City", render: (r) => String(r.city || "—") },
-            { key: "client", label: "Client", render: (r) => String(r.client || "—") },
+            {
+              key: "city",
+              label: "Cities",
+              render: (r) =>
+                Array.isArray(r.cities) && r.cities.length
+                  ? (r.cities as string[]).join(", ")
+                  : String(r.city || "—"),
+            },
             { key: "channel", label: "Channel" },
             { key: "status", label: "Status" },
             {
