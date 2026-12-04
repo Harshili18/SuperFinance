@@ -5,10 +5,28 @@ import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { inr } from "../lib/format";
 import { PageHeader } from "../components/AppShell";
+import { MoneyBars } from "../components/Charts";
 import { DataTable } from "../components/DataTable";
 import { KpiCard } from "../components/KpiCard";
 import { CampTravellerForm, ExpenseForm, RevenueForm } from "../components/MoneyForms";
 import { Chips, Pill, Section, labelizeOption } from "../components/FormKit";
+
+const COST_LABELS: Record<string, string> = {
+  metsights: "Metsights / Bio-AI",
+  lab: "Labs",
+  phlebotomist: "Labs",
+  lab_partners: "Labs",
+  doctors: "Experts",
+  nutritionists: "Experts",
+  staffing: "Employees / staff",
+  miscellaneous: "Other",
+  misc: "Other",
+};
+
+function costLabel(key: string) {
+  const slug = (key || "").toLowerCase();
+  return COST_LABELS[slug] || labelizeOption(key || "Other");
+}
 
 type Claim = {
   id: string;
@@ -102,10 +120,21 @@ export function CampDetail() {
 
   const moneyIn = data.money_in || data.transactions.filter((t) => t.type === "revenue");
   const moneyOut = data.money_out || data.transactions.filter((t) => t.type !== "revenue");
-  const partnerRows = moneyOut.filter((t) =>
-    ["diagnostic", "lab", "lab_partners", "metsights", "doctors", "nutritionists"].includes(String(t.category || "")),
-  );
   const packageRows = moneyIn;
+
+  const moneyOutChart = (() => {
+    const mix = data.cost_mix?.length
+      ? data.cost_mix.map((r) => ({ label: costLabel(r.key), amount: Number(r.amount || 0) }))
+      : (() => {
+          const buckets: Record<string, number> = {};
+          for (const t of moneyOut) {
+            const label = costLabel(String(t.category || "other"));
+            buckets[label] = (buckets[label] || 0) + Number(t.amount || 0);
+          }
+          return Object.entries(buckets).map(([label, amount]) => ({ label, amount }));
+        })();
+    return mix.filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount);
+  })();
 
   const focusTab = (kpi: string, nextTab: string) => {
     setActiveKpi(kpi);
@@ -232,41 +261,10 @@ export function CampDetail() {
           { id: "overview", label: "Overview" },
           { id: "revenue", label: "Revenue" },
           { id: "expenses", label: "Expenses" },
-          { id: "packages", label: "Package sales" },
-          { id: "partners", label: "Diagnostic costs" },
-          { id: "staff", label: "Staff & reimbursements" },
         ]}
       />
 
-      {tab === "overview" ? (
-        <div className="grid gap-3 lg:grid-cols-2">
-          <Section title="Money in">
-            <DataTable
-              rows={packageRows as unknown as Record<string, unknown>[]}
-              empty="No incoming money yet."
-              columns={[
-                { key: "date", label: "Date" },
-                { key: "description", label: "Description" },
-                { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
-              ]}
-            />
-          </Section>
-          <Section title="Money out" hint="Travel, food, stay, logistics, lab, clinicians, marketing…">
-            <DataTable
-              rows={moneyOut as unknown as Record<string, unknown>[]}
-              empty="No camp costs yet."
-              columns={[
-                { key: "date", label: "Date" },
-                { key: "category", label: "For" },
-                { key: "description", label: "Description" },
-                { key: "amount", label: "Amount", align: "right", render: (r) => <span className="text-negative">{inr(Number(r.amount), false)}</span> },
-              ]}
-            />
-          </Section>
-        </div>
-      ) : null}
-
-      {tab === "revenue" || tab === "packages" ? (
+      {tab === "overview" || tab === "revenue" ? (
         <Section title="Money in">
           <DataTable
             rows={packageRows as unknown as Record<string, unknown>[]}
@@ -280,36 +278,17 @@ export function CampDetail() {
         </Section>
       ) : null}
 
-      {tab === "expenses" ? (
-        <Section title="Money out" hint="Travel, food, stay, logistics, lab, clinicians, marketing…">
-          <DataTable
-            rows={moneyOut as unknown as Record<string, unknown>[]}
-            empty="No camp costs yet."
-            columns={[
-              { key: "date", label: "Date" },
-              { key: "category", label: "For" },
-              { key: "description", label: "Description" },
-              { key: "amount", label: "Amount", align: "right", render: (r) => <span className="text-negative">{inr(Number(r.amount), false)}</span> },
-            ]}
-          />
+      {tab === "overview" || tab === "expenses" ? (
+        <Section title="Money out" hint="Spend by category">
+          {moneyOutChart.length ? (
+            <MoneyBars data={moneyOutChart} x="label" y="amount" height="md" showAllTicks labelsInside />
+          ) : (
+            <p className="text-sm text-muted-foreground">No camp costs yet.</p>
+          )}
         </Section>
       ) : null}
 
-      {tab === "partners" ? (
-        <Section title="Diagnostic partner costs">
-          <DataTable
-            rows={partnerRows as unknown as Record<string, unknown>[]}
-            empty="No diagnostic costs on this camp."
-            columns={[
-              { key: "date", label: "Date" },
-              { key: "description", label: "Description" },
-              { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
-            ]}
-          />
-        </Section>
-      ) : null}
-
-      {tab === "overview" || tab === "staff" ? (
+      {tab === "overview" ? (
         <Section title="Team on this camp" hint="Camp reimbursements — food, travel, stay and other on-site spend" actions={<span className="num text-sm font-semibold">{inr(data.camp_reimb_total || 0, false)}</span>}>
           {(data.travellers || []).length ? (
             <div className="space-y-2">
