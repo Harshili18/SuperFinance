@@ -116,8 +116,8 @@ def _post_camp_seed_money(db: Session, *, camp: Camp, body: CampIn, user: User) 
             dimensions=dims,
         )
     cost_lines = [
-        ("metsights", body.cost_labs, "Metsights / Bio-AI reports"),
-        ("lab", body.cost_phlebos, "Labs"),
+        ("metsights", body.cost_labs, "Metsights / Bio-AI engine"),
+        ("lab", body.cost_phlebos, "Diagnostic labs"),
         ("doctors", body.cost_experts, "Experts"),
         ("staffing", body.cost_employees, "Employees / staff"),
         ("miscellaneous", body.cost_other, "Other costs"),

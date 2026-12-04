@@ -2255,12 +2255,12 @@ export function CampDataForm({ initial, onDone }: { initial?: CampInitial; onDon
 
           <div className="md:col-span-2 lg:col-span-3 mt-1 border-t border-border pt-3">
             <p className="text-xs font-semibold tracking-tight text-foreground">Money out</p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">Metsights/Bio-AI, labs, experts and staff costs — summed into Cost / Profit / ROI on the table.</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Metsights/Bio-AI engine, diagnostic labs, experts and staff — summed into Cost / Profit / ROI on the table.</p>
           </div>
-          <Field label="Metsights / Bio-AI reports (₹)">
+          <Field label="Metsights / Bio-AI engine (₹)">
             <input className={inputClass} type="number" min="0" step="0.01" value={costLabs} onChange={(e) => setCostLabs(e.target.value)} placeholder="0" />
           </Field>
-          <Field label="Labs (₹)">
+          <Field label="Diagnostic labs (₹)">
             <input className={inputClass} type="number" min="0" step="0.01" value={costPhlebos} onChange={(e) => setCostPhlebos(e.target.value)} placeholder="0" />
           </Field>
           <Field label="Experts (₹)">

@@ -12,10 +12,12 @@ import { CampTravellerForm, ExpenseForm, RevenueForm } from "../components/Money
 import { Chips, Pill, Section, labelizeOption } from "../components/FormKit";
 
 const COST_LABELS: Record<string, string> = {
-  metsights: "Metsights / Bio-AI",
-  lab: "Labs",
-  phlebotomist: "Labs",
-  lab_partners: "Labs",
+  metsights: "Metsights / Bio-AI engine",
+  // Older camp creates posted Metsights under phlebotomist / lab before the rename
+  phlebotomist: "Metsights / Bio-AI engine",
+  lab: "Diagnostic labs",
+  lab_partners: "Diagnostic labs",
+  diagnostic: "Diagnostic labs",
   doctors: "Experts",
   nutritionists: "Experts",
   staffing: "Employees / staff",
@@ -26,6 +28,29 @@ const COST_LABELS: Record<string, string> = {
 function costLabel(key: string) {
   const slug = (key || "").toLowerCase();
   return COST_LABELS[slug] || labelizeOption(key || "Other");
+}
+
+/** Aggregate spend by display label so duplicate keys (e.g. lab + lab_partners) become one bar. */
+function buildCostChart(
+  costMix: { key: string; amount: number }[] | undefined,
+  moneyOut: { category?: string; amount?: number }[],
+) {
+  const buckets: Record<string, number> = {};
+  if (costMix?.length) {
+    for (const row of costMix) {
+      const label = costLabel(row.key);
+      buckets[label] = (buckets[label] || 0) + Number(row.amount || 0);
+    }
+  } else {
+    for (const t of moneyOut) {
+      const label = costLabel(String(t.category || "other"));
+      buckets[label] = (buckets[label] || 0) + Number(t.amount || 0);
+    }
+  }
+  return Object.entries(buckets)
+    .map(([label, amount]) => ({ label, amount }))
+    .filter((r) => r.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
 }
 
 type Claim = {
@@ -122,19 +147,7 @@ export function CampDetail() {
   const moneyOut = data.money_out || data.transactions.filter((t) => t.type !== "revenue");
   const packageRows = moneyIn;
 
-  const moneyOutChart = (() => {
-    const mix = data.cost_mix?.length
-      ? data.cost_mix.map((r) => ({ label: costLabel(r.key), amount: Number(r.amount || 0) }))
-      : (() => {
-          const buckets: Record<string, number> = {};
-          for (const t of moneyOut) {
-            const label = costLabel(String(t.category || "other"));
-            buckets[label] = (buckets[label] || 0) + Number(t.amount || 0);
-          }
-          return Object.entries(buckets).map(([label, amount]) => ({ label, amount }));
-        })();
-    return mix.filter((r) => r.amount > 0).sort((a, b) => b.amount - a.amount);
-  })();
+  const moneyOutChart = buildCostChart(data.cost_mix, moneyOut);
 
   const focusTab = (kpi: string, nextTab: string) => {
     setActiveKpi(kpi);
