@@ -16,12 +16,20 @@ type RevRow = {
   date: string;
   amount: number;
   channel?: string | null;
+  source?: string | null;
   client_id?: string | null;
   client?: string | null;
+  customer_id?: string | null;
+  customer?: string | null;
+  person?: string | null;
   camp_id?: string | null;
   camp?: string | null;
   package_id?: string | null;
   package?: string | null;
+  quantity?: number | null;
+  clinician_id?: string | null;
+  clinician?: string | null;
+  consult_type?: string | null;
   status?: string | null;
   description?: string | null;
 };
@@ -42,7 +50,7 @@ const CHANNELS = [
   { id: "all", label: "All" },
   { id: "b2b", label: "B2B" },
   { id: "b2c", label: "B2C" },
-  { id: "consultation", label: "Consultation" },
+  { id: "consultation", label: "Direct consultations" },
   { id: "other", label: "Other" },
 ];
 
@@ -56,9 +64,27 @@ const CHANNEL_LABELS: Record<string, string> = {
   b2b: "B2B",
   app: "B2C",
   b2c: "B2C",
-  consultation: "Consultation",
+  consultation: "Direct consultations",
   other: "Other",
   unassigned: "Unassigned",
+};
+
+const SOURCE_LABELS: Record<string, string> = {
+  app: "App",
+  website: "Website",
+  direct_contact: "Direct contact",
+  direct: "Direct contact",
+  b2b_upsell: "B2B upsell",
+  upsell: "B2B upsell",
+  camp: "B2B",
+  invoice: "Invoice",
+};
+
+const CONSULT_TYPE_LABELS: Record<string, string> = {
+  doctor: "Doctor",
+  nutritionist: "Nutritionist",
+  nutri: "Nutritionist",
+  doc: "Doctor",
 };
 
 function channelLabel(key: string | null | undefined): string {
@@ -74,6 +100,18 @@ function normalizeChannel(ch: string | null | undefined): string {
   if (c === "consultation") return "consultation";
   if (CHANNELS.some((x) => x.id === c)) return c;
   return "other";
+}
+
+function sourceLabel(raw: string | null | undefined): string {
+  if (!raw) return "—";
+  const key = raw.toLowerCase();
+  return SOURCE_LABELS[key] || raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function consultTypeLabel(raw: string | null | undefined): string {
+  if (!raw) return "—";
+  const key = raw.toLowerCase();
+  return CONSULT_TYPE_LABELS[key] || raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 const CHART_CHANNELS = ["b2b", "b2c", "consultation", "other"] as const;
@@ -99,6 +137,11 @@ function campDisplayName(raw: string): string {
 function bucketAmount(buckets: Record<string, number> | undefined, ...keys: string[]): number {
   if (!buckets) return 0;
   return keys.reduce((sum, k) => sum + Number(buckets[k] || 0), 0);
+}
+
+function rowQuantity(r: RevRow): number {
+  const q = Number(r.quantity);
+  return Number.isFinite(q) && q > 0 ? q : 1;
 }
 
 export function Revenue() {
@@ -166,6 +209,35 @@ export function Revenue() {
     [br?.by_camp],
   );
 
+  const b2cPackageRows = useMemo(() => {
+    const map = new Map<string, { id: string; label: string; sales: number; amount: number }>();
+    for (const r of items.filter((x) => normalizeChannel(x.channel) === "b2c")) {
+      const key = r.package_id || "unassigned";
+      const label = r.package || "Unassigned";
+      const cur = map.get(key) || { id: key, label, sales: 0, amount: 0 };
+      cur.sales += rowQuantity(r);
+      cur.amount += Number(r.amount) || 0;
+      map.set(key, cur);
+    }
+    return [...map.values()].sort((a, b) => b.amount - a.amount);
+  }, [items]);
+
+  const b2cBookings = useMemo(
+    () =>
+      items
+        .filter((r) => normalizeChannel(r.channel) === "b2c")
+        .sort((a, b) => (a.date < b.date ? 1 : -1)),
+    [items],
+  );
+
+  const consultationRows = useMemo(
+    () =>
+      items
+        .filter((r) => normalizeChannel(r.channel) === "consultation")
+        .sort((a, b) => (a.date < b.date ? 1 : -1)),
+    [items],
+  );
+
   const chart =
     grain === "channel"
       ? rollupChannels(br?.by_channel || [])
@@ -177,41 +249,6 @@ export function Revenue() {
           }
           return { label: r.key, amount: r.amount };
         });
-
-  const lineColumns = [
-    { key: "date", label: "Date" },
-    {
-      key: "channel",
-      label: "Channel",
-      render: (r: Record<string, unknown>) => channelLabel(String(r.channel || "")),
-    },
-    {
-      key: "description",
-      label: "Description",
-      render: (r: Record<string, unknown>) => String(r.description || "—"),
-    },
-    {
-      key: "client",
-      label: "Client",
-      render: (r: Record<string, unknown>) => String(r.client || "—"),
-    },
-    {
-      key: "camp",
-      label: "Camp",
-      render: (r: Record<string, unknown>) => (r.camp ? campDisplayName(String(r.camp)) : "—"),
-    },
-    {
-      key: "amount",
-      label: "Amount",
-      align: "right" as const,
-      render: (r: Record<string, unknown>) => inr(Number(r.amount), false),
-    },
-    {
-      key: "status",
-      label: "Payment",
-      render: (r: Record<string, unknown>) => <Pill>{String(r.status || "—")}</Pill>,
-    },
-  ];
 
   return (
     <div className="min-w-0">
@@ -257,8 +294,9 @@ export function Revenue() {
           />
           <KpiCard
             className="h-full"
-            label="Consultation"
+            label="Direct consultations"
             kpi={{ value: bucketAmount(br?.buckets, "consultation") }}
+            sub="Standalone consults"
             active={bucket === "consultation"}
             onClick={() => selectBucket("consultation")}
           />
@@ -340,15 +378,8 @@ export function Revenue() {
               />
             </section>
             <section className="surface-card min-w-0 p-3.5 md:p-4">
-              <div className="mb-2.5 flex flex-wrap items-start justify-between gap-3">
-                <div className="min-w-0">
-                  <h2 className="text-sm font-semibold tracking-tight">Packages</h2>
-                  <p className="mt-0.5 text-xs text-muted-foreground">Revenue attributed to product packages</p>
-                </div>
-                <Link to="/b2c" className="shrink-0 text-xs font-semibold text-primary">
-                  Open B2C
-                </Link>
-              </div>
+              <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Packages</h2>
+              <p className="mb-2.5 text-xs text-muted-foreground">Revenue attributed to product packages</p>
               <DataTable
                 compact
                 rows={topPackages.map((r) => ({ ...r, id: r.key })) as unknown as Record<string, unknown>[]}
@@ -372,85 +403,25 @@ export function Revenue() {
         ) : null}
 
         {bucket === "b2b" ? (
-          <div className="mt-3 grid gap-3 lg:grid-cols-2">
-            <section className="surface-card min-w-0 p-3.5 md:p-4">
-              <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Top clients</h2>
-              <p className="mb-2.5 text-xs text-muted-foreground">Who contributes the most in this period</p>
-              <DataTable
-                compact
-                rows={topClients.map((r) => ({ ...r, id: r.key })) as unknown as Record<string, unknown>[]}
-                empty="No client-linked revenue in this period."
-                columns={[
-                  {
-                    key: "label",
-                    label: "Client",
-                    render: (r) => (
-                      <Link to={`/clients/${String(r.key)}`} className="font-medium text-primary hover:underline">
-                        {String(r.label || r.key)}
-                      </Link>
-                    ),
-                  },
-                  {
-                    key: "amount",
-                    label: "Revenue",
-                    align: "right",
-                    render: (r) => inr(Number(r.amount), false),
-                  },
-                ]}
-              />
-            </section>
-            <section className="surface-card min-w-0 p-3.5 md:p-4">
-              <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Camp revenue</h2>
-              <p className="mb-2.5 text-xs text-muted-foreground">B2B income linked to each camp</p>
-              <DataTable
-                compact
-                rows={campRows.map((r) => ({ ...r, id: r.key })) as unknown as Record<string, unknown>[]}
-                empty="No camp revenue in this period."
-                columns={[
-                  {
-                    key: "label",
-                    label: "Camp",
-                    render: (r) => {
-                      const name = campDisplayName(String(r.label || r.key));
-                      if (r.key === "unassigned") return name;
-                      return (
-                        <Link to={`/camps/${String(r.key)}`} className="font-medium text-primary hover:underline">
-                          {name}
-                        </Link>
-                      );
-                    },
-                  },
-                  {
-                    key: "amount",
-                    label: "Revenue",
-                    align: "right",
-                    render: (r) => inr(Number(r.amount), false),
-                  },
-                ]}
-              />
-            </section>
-          </div>
-        ) : null}
-
-        {bucket === "b2c" ? (
           <section className="surface-card mt-3 p-3.5 md:p-4">
-            <div className="mb-2.5 flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold tracking-tight">Packages</h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">Revenue attributed to product packages</p>
-              </div>
-              <Link to="/b2c" className="text-xs font-semibold text-primary">
-                Open B2C
-              </Link>
-            </div>
+            <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Camp-wise revenue</h2>
+            <p className="mb-2.5 text-xs text-muted-foreground">Highest-revenue camps first</p>
             <DataTable
-              rows={topPackages.map((r) => ({ ...r, id: r.key })) as unknown as Record<string, unknown>[]}
-              empty="No package revenue in this period."
+              rows={campRows.map((r) => ({ ...r, id: r.key })) as unknown as Record<string, unknown>[]}
+              empty="No camp revenue in this period."
               columns={[
                 {
                   key: "label",
-                  label: "Package",
-                  render: (r) => String(r.label || r.key),
+                  label: "Camp",
+                  render: (r) => {
+                    const name = campDisplayName(String(r.label || r.key));
+                    if (r.key === "unassigned") return name;
+                    return (
+                      <Link to={`/camps/${String(r.key)}`} className="font-medium text-primary hover:underline">
+                        {name}
+                      </Link>
+                    );
+                  },
                 },
                 {
                   key: "amount",
@@ -463,32 +434,146 @@ export function Revenue() {
           </section>
         ) : null}
 
-        {(bucket === "consultation" || bucket === "other") ? (
+        {bucket === "b2c" ? (
+          <div className="mt-3 space-y-3">
+            <section className="surface-card p-3.5 md:p-4">
+              <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Package-wise sales</h2>
+              <p className="mb-2.5 text-xs text-muted-foreground">Units sold and revenue by package</p>
+              <DataTable
+                rows={b2cPackageRows as unknown as Record<string, unknown>[]}
+                empty="No package sales yet."
+                columns={[
+                  {
+                    key: "label",
+                    label: "Package",
+                    render: (r) => String(r.label || r.id),
+                  },
+                  {
+                    key: "sales",
+                    label: "Sales",
+                    align: "right",
+                    render: (r) => String(Number(r.sales) || 0),
+                  },
+                  {
+                    key: "amount",
+                    label: "Revenue",
+                    align: "right",
+                    render: (r) => inr(Number(r.amount), false),
+                  },
+                ]}
+              />
+            </section>
+            <section className="surface-card p-3.5 md:p-4">
+              <h2 className="mb-0.5 text-sm font-semibold tracking-tight">B2C bookings</h2>
+              <p className="mb-2.5 text-xs text-muted-foreground">
+                Clients and packages booked — by day, channel source, and quantity
+              </p>
+              <DataTable
+                rows={b2cBookings as unknown as Record<string, unknown>[]}
+                empty="No B2C bookings posted yet."
+                columns={[
+                  {
+                    key: "person",
+                    label: "Client",
+                    render: (r) => String(r.person || r.customer || r.client || "—"),
+                  },
+                  {
+                    key: "package",
+                    label: "Package",
+                    render: (r) => String(r.package || "—"),
+                  },
+                  { key: "date", label: "Day" },
+                  {
+                    key: "source",
+                    label: "Booked via",
+                    render: (r) => sourceLabel(String(r.source || "")),
+                  },
+                  {
+                    key: "quantity",
+                    label: "Qty",
+                    align: "right",
+                    render: (r) => String(rowQuantity(r as unknown as RevRow)),
+                  },
+                  {
+                    key: "amount",
+                    label: "Amount",
+                    align: "right",
+                    render: (r) => inr(Number(r.amount), false),
+                  },
+                ]}
+              />
+            </section>
+          </div>
+        ) : null}
+
+        {bucket === "consultation" ? (
           <section className="surface-card mt-3 p-3.5 md:p-4">
-            <h2 className="mb-0.5 text-sm font-semibold tracking-tight">{channelLabel(bucket)} line items</h2>
-            <p className="mb-2.5 text-xs text-muted-foreground">Transactions that make up this KPI</p>
+            <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Direct consultations</h2>
+            <p className="mb-2.5 text-xs text-muted-foreground">
+              Who booked, who consulted, type, date and amount
+            </p>
             <DataTable
-              rows={filteredItems as unknown as Record<string, unknown>[]}
-              empty={`No ${channelLabel(bucket).toLowerCase()} revenue posted yet.`}
-              columns={lineColumns}
+              rows={consultationRows as unknown as Record<string, unknown>[]}
+              empty="No consultation revenue posted yet."
+              columns={[
+                {
+                  key: "person",
+                  label: "Booked by",
+                  render: (r) => String(r.person || r.customer || r.client || "—"),
+                },
+                {
+                  key: "clinician",
+                  label: "Consulted by",
+                  render: (r) => String(r.clinician || "—"),
+                },
+                {
+                  key: "consult_type",
+                  label: "Type",
+                  render: (r) => consultTypeLabel(String(r.consult_type || "")),
+                },
+                { key: "date", label: "Date" },
+                {
+                  key: "amount",
+                  label: "Amount",
+                  align: "right",
+                  render: (r) => inr(Number(r.amount), false),
+                },
+              ]}
             />
           </section>
         ) : null}
 
-        {bucket === "all" || bucket === "b2b" || bucket === "b2c" ? (
+        {bucket === "other" ? (
           <section className="surface-card mt-3 p-3.5 md:p-4">
-            <h2 className="mb-0.5 text-sm font-semibold tracking-tight">
-              {bucket === "all" ? "All revenue line items" : `${channelLabel(bucket)} line items`}
-            </h2>
-            <p className="mb-2.5 text-xs text-muted-foreground">
-              {bucket === "all"
-                ? "Every posted revenue transaction (KPIs above follow the period filter)"
-                : "Line items for this channel"}
-            </p>
+            <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Other line items</h2>
+            <p className="mb-2.5 text-xs text-muted-foreground">Transactions that make up this KPI</p>
             <DataTable
               rows={filteredItems as unknown as Record<string, unknown>[]}
-              empty="No revenue posted yet."
-              columns={lineColumns}
+              empty="No other revenue posted yet."
+              columns={[
+                { key: "date", label: "Date" },
+                {
+                  key: "description",
+                  label: "Description",
+                  render: (r) => String(r.description || "—"),
+                },
+                {
+                  key: "client",
+                  label: "Client",
+                  render: (r) => String(r.person || r.client || r.customer || "—"),
+                },
+                {
+                  key: "amount",
+                  label: "Amount",
+                  align: "right",
+                  render: (r) => inr(Number(r.amount), false),
+                },
+                {
+                  key: "status",
+                  label: "Payment",
+                  render: (r) => <Pill>{String(r.status || "—")}</Pill>,
+                },
+              ]}
             />
           </section>
         ) : null}

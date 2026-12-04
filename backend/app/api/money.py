@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
@@ -7,7 +8,7 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.config import settings
 from app.db.session import get_db
 from app.deps import current_user, require
-from app.models import Camp, Client, Clinician, Document, Employee, Expense, Invoice, InvoiceItem, Package, Payment, Reimbursement, User, uid
+from app.models import Camp, Client, Clinician, Customer, Document, Employee, Expense, Invoice, InvoiceItem, Package, Payment, Reimbursement, User, uid
 from app.schemas import (
     ClinicianPayoutIn,
     ExpenseBulkIn,
@@ -297,21 +298,35 @@ def record_revenue(body: RevenueIn, db: Session = Depends(get_db), user: User = 
     channel = body.channel
     account = REVENUE_ACCOUNT.get(channel, "4090")
     contra = "1010" if body.payment_status == "paid" else "1100"
+    consult_type = body.subcategory
+    if channel == "consultation" and body.clinician_id and not consult_type:
+        cl = db.get(Clinician, body.clinician_id)
+        if cl and cl.org_id == user.org_id:
+            consult_type = cl.kind
     txn = post_transaction(
         db, org_id=user.org_id, user_id=user.id, txn_date=body.txn_date,
         txn_type="revenue", amount=body.amount, tax_amount=body.tax_amount, discount_amount=body.discount_amount,
         account_code=account, contra_code=contra, description=body.description,
         payment_status=body.payment_status, payment_method=body.payment_method, category=channel,
+        subcategory=consult_type,
         dimensions={
             "camp_id": body.camp_id, "city_id": body.city_id, "client_id": body.client_id,
             "customer_id": body.customer_id, "package_id": body.package_id,
-            "diagnostic_partner_id": body.diagnostic_partner_id, "channel": channel,
+            "diagnostic_partner_id": body.diagnostic_partner_id, "clinician_id": body.clinician_id,
+            "quantity": body.quantity, "channel": channel,
             "business_model": body.business_model or ("b2b" if channel in {"b2b", "camp"} else "b2c"),
             "source": body.source or channel,
         },
     )
     db.commit()
     return {"id": txn.id}
+
+
+def _qty_from_description(description: str | None) -> int | None:
+    if not description:
+        return None
+    m = re.search(r"[x×]\s*(\d+(?:\.\d+)?)", description, re.I)
+    return int(float(m.group(1))) if m else None
 
 
 @router.get("/revenue")
@@ -322,28 +337,53 @@ def list_revenue(db: Session = Depends(get_db), user: User = Depends(current_use
         .order_by(Transaction.txn_date.desc()).limit(500)
     ).all()
     client_ids = {t.client_id for t in rows if t.client_id}
+    customer_ids = {t.customer_id for t in rows if t.customer_id}
     camp_ids = {t.camp_id for t in rows if t.camp_id}
     package_ids = {t.package_id for t in rows if t.package_id}
+    clinician_ids = {t.clinician_id for t in rows if getattr(t, "clinician_id", None)}
     clients = {c.id: c.name for c in db.scalars(select(Client).where(Client.id.in_(client_ids))).all()} if client_ids else {}
+    customers = {
+        c.id: c.display_name for c in db.scalars(select(Customer).where(Customer.id.in_(customer_ids))).all()
+    } if customer_ids else {}
     camps = {c.id: c.name for c in db.scalars(select(Camp).where(Camp.id.in_(camp_ids))).all()} if camp_ids else {}
     packages = {p.id: p.name for p in db.scalars(select(Package).where(Package.id.in_(package_ids))).all()} if package_ids else {}
-    return {"items": [
-        {
+    clinicians = {
+        c.id: {"name": c.name, "kind": c.kind}
+        for c in db.scalars(select(Clinician).where(Clinician.id.in_(clinician_ids))).all()
+    } if clinician_ids else {}
+    items = []
+    for t in rows:
+        cl = clinicians.get(t.clinician_id) if getattr(t, "clinician_id", None) else None
+        qty_raw = getattr(t, "quantity", None)
+        qty = float(qty_raw) if qty_raw is not None else None
+        if qty is None or qty == 0:
+            parsed = _qty_from_description(t.description)
+            qty = float(parsed) if parsed is not None else 1.0
+        person = customers.get(t.customer_id) if t.customer_id else (clients.get(t.client_id) if t.client_id else None)
+        consult_type = t.subcategory or (cl["kind"] if cl else None)
+        items.append({
             "id": t.id,
             "date": t.txn_date.isoformat(),
             "amount": float(t.net_amount),
             "channel": t.channel,
+            "source": t.source,
             "client_id": t.client_id,
             "client": clients.get(t.client_id) if t.client_id else None,
+            "customer_id": t.customer_id,
+            "customer": customers.get(t.customer_id) if t.customer_id else None,
+            "person": person,
             "camp_id": t.camp_id,
             "camp": camps.get(t.camp_id) if t.camp_id else None,
             "package_id": t.package_id,
             "package": packages.get(t.package_id) if t.package_id else None,
+            "quantity": qty,
+            "clinician_id": getattr(t, "clinician_id", None),
+            "clinician": cl["name"] if cl else None,
+            "consult_type": consult_type,
             "status": t.payment_status,
             "description": t.description,
-        }
-        for t in rows
-    ]}
+        })
+    return {"items": items}
 
 
 @router.get("/app-revenue")

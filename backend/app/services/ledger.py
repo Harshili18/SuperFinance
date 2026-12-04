@@ -88,6 +88,8 @@ def post_transaction(
         diagnostic_partner_id=dims.get("diagnostic_partner_id"),
         vendor_id=dims.get("vendor_id"),
         employee_id=dims.get("employee_id"),
+        clinician_id=dims.get("clinician_id"),
+        quantity=Decimal(str(dims["quantity"])) if dims.get("quantity") is not None else Decimal("1"),
         channel=dims.get("channel"),
         business_model=dims.get("business_model"),
         source=dims.get("source"),

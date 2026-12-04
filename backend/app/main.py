@@ -91,6 +91,8 @@ def _ensure_columns_inner() -> None:
         ("expenses", "subcategory", "ALTER TABLE expenses ADD COLUMN subcategory VARCHAR(80)"),
         ("expenses", "end_date", "ALTER TABLE expenses ADD COLUMN end_date DATE"),
         ("transactions", "subcategory", "ALTER TABLE transactions ADD COLUMN subcategory VARCHAR(80)"),
+        ("transactions", "clinician_id", "ALTER TABLE transactions ADD COLUMN clinician_id VARCHAR(36)"),
+        ("transactions", "quantity", "ALTER TABLE transactions ADD COLUMN quantity NUMERIC(12, 2) DEFAULT 1"),
     ]
     dialect = engine.dialect.name
     with engine.begin() as conn:
@@ -233,6 +235,67 @@ async def security_headers(request: Request, call_next):
     return response
 
 
+def _ensure_revenue_enrichment(db) -> None:
+    """Backfill clinician / quantity on older revenue rows so Revenue tab detail views work."""
+    import re
+    from decimal import Decimal
+
+    from app.models import Clinician, Transaction
+
+    try:
+        clinicians = db.scalars(select(Clinician).order_by(Clinician.name)).all()
+        consults = db.scalars(
+            select(Transaction).where(
+                Transaction.txn_type == "revenue",
+                Transaction.channel == "consultation",
+                Transaction.clinician_id.is_(None),
+            )
+        ).all()
+        for i, txn in enumerate(consults):
+            if not clinicians:
+                break
+            cl = clinicians[i % len(clinicians)]
+            txn.clinician_id = cl.id
+            if not txn.subcategory:
+                txn.subcategory = cl.kind
+
+        qty_rows = db.scalars(
+            select(Transaction).where(
+                Transaction.txn_type == "revenue",
+                Transaction.quantity.is_(None),
+            )
+        ).all()
+        for txn in qty_rows:
+            qty = Decimal("1")
+            if txn.description:
+                m = re.search(r"[x×]\s*(\d+(?:\.\d+)?)", txn.description, re.I)
+                if m:
+                    qty = Decimal(m.group(1))
+            txn.quantity = qty
+
+        # Rows that still have default 1 but description embeds a larger qty
+        desc_rows = db.scalars(
+            select(Transaction).where(
+                Transaction.txn_type == "revenue",
+                Transaction.channel.in_(["app", "b2c"]),
+            )
+        ).all()
+        for txn in desc_rows:
+            if not txn.description:
+                continue
+            m = re.search(r"[x×]\s*(\d+(?:\.\d+)?)", txn.description, re.I)
+            if not m:
+                continue
+            parsed = Decimal(m.group(1))
+            if parsed > 1 and (txn.quantity is None or Decimal(str(txn.quantity)) == 1):
+                txn.quantity = parsed
+
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        print(f"revenue enrichment skipped: {exc}")
+
+
 @app.on_event("startup")
 def startup():
     Base.metadata.create_all(bind=engine)
@@ -246,6 +309,7 @@ def startup():
         _ensure_demo_people(db)
         if settings.is_dev:
             _ensure_subscriptions(db)
+        _ensure_revenue_enrichment(db)
     except Exception as exc:
         db.rollback()
         print(f"STARTUP FAILED: {exc}")

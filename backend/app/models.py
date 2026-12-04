@@ -275,6 +275,8 @@ class Transaction(Base):
     diagnostic_partner_id: Mapped[str | None] = mapped_column(ForeignKey("diagnostic_partners.id"), index=True)
     vendor_id: Mapped[str | None] = mapped_column(ForeignKey("vendors.id"), index=True)
     employee_id: Mapped[str | None] = mapped_column(ForeignKey("employees.id"), index=True)
+    clinician_id: Mapped[str | None] = mapped_column(ForeignKey("clinicians.id"), index=True)
+    quantity: Mapped[Decimal] = mapped_column(Numeric(12, 2), default=1)
     channel: Mapped[str | None] = mapped_column(String(40), index=True)  # b2b, b2c, app, camp, consultation
     business_model: Mapped[str | None] = mapped_column(String(10))  # b2b, b2c
     source: Mapped[str | None] = mapped_column(String(40))

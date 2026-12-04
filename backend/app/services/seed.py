@@ -303,6 +303,7 @@ def seed(db: Session, force: bool = False) -> dict:
         db.add(Budget(org_id=org.id, year=pay_day.year, month=pay_day.month, category="revenue", amount=D("2200000")))
 
         # App / B2C revenue throughout the month
+        b2c_sources = ("app", "website", "direct_contact", "b2b_upsell")
         for day in (3, 8, 12, 18, 24):
             d = date(month_start.year, month_start.month, min(day, 28))
             pkg = packages[day % len(packages)]
@@ -310,15 +311,16 @@ def seed(db: Session, force: bool = False) -> dict:
             gross = D(pkg.selling_price) * qty
             cust = customers[(m * 5 + day) % len(customers)]
             city = cities[day % 5]
+            src = b2c_sources[(m + day) % len(b2c_sources)]
             post_transaction(
                 db, org_id=org.id, user_id=founder.id, txn_date=d,
                 txn_type="revenue", amount=gross, account_code="4020", contra_code="1010",
                 tax_amount=D(gross * D("0.18") / D("1.18")),
-                description=f"App sales {pkg.name} x{qty}",
+                description=f"B2C sales {pkg.name} x{qty}",
                 payment_status="paid", payment_method="upi", category="app",
                 dimensions=dims(
                     city_id=city.id, package_id=pkg.id, customer_id=cust.id,
-                    channel="app", business_model="b2c", source="app",
+                    channel="app", business_model="b2c", source=src, quantity=qty,
                     diagnostic_partner_id=pkg.costs[0].diagnostic_partner_id,
                 ),
             )
@@ -467,16 +469,24 @@ def seed(db: Session, force: bool = False) -> dict:
                 inv.status = "overdue"
             inv_counter += 1
 
-    # Consultation revenue
+    # Standalone / direct consultation revenue
+    consult_fees = {"doctor": D("2500"), "nutritionist": D("1500")}
     for i in range(24):
         d = date(today.year, today.month, 1) - timedelta(days=12 * i)
+        cl = clinicians[i % len(clinicians)]
+        fee = consult_fees.get(cl.kind, D("1500"))
+        label = "Doctor" if cl.kind == "doctor" else "Nutrition"
         post_transaction(
             db, org_id=org.id, user_id=founder.id, txn_date=d,
-            txn_type="revenue", amount=D("1500"), account_code="4040", contra_code="1010",
-            description="Nutrition consultation", payment_status="paid", payment_method="upi",
-            category="consultation",
-            dimensions=dims(city_id=cities[i % 5].id, channel="consultation", business_model="b2c", source="app",
-                            customer_id=customers[i].id),
+            txn_type="revenue", amount=fee, account_code="4040", contra_code="1010",
+            description=f"{label} consultation · {cl.name}",
+            payment_status="paid", payment_method="upi",
+            category="consultation", subcategory=cl.kind,
+            dimensions=dims(
+                city_id=cities[i % 5].id, channel="consultation", business_model="b2c",
+                source="direct_contact" if i % 3 == 0 else "app",
+                customer_id=customers[i].id, clinician_id=cl.id, quantity=1,
+            ),
         )
 
     # Camp reimbursements — stay / travel / food per traveller

@@ -88,9 +88,9 @@ export function B2C() {
             onClick={() => openRevenue("b2c", "tests")}
           />
           <KpiCard
-            label="Revenue by consultations"
+            label="Direct consultations"
             kpi={{ value: data.revenue_consultations }}
-            sub="Consultation channel"
+            sub="Standalone consults"
             active={activeKpi === "consultations"}
             onClick={() => openRevenue("consultation", "consultations")}
           />

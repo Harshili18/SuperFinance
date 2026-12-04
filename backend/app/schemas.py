@@ -227,10 +227,13 @@ class RevenueIn(BaseModel):
     customer_id: str | None = None
     package_id: str | None = None
     diagnostic_partner_id: str | None = None
+    clinician_id: str | None = None
+    quantity: Decimal = 1
     payment_status: str = "paid"
     payment_method: str | None = "upi"
     description: str | None = None
     source: str | None = None
+    subcategory: str | None = None
 
 
 class ScenarioIn(BaseModel):
