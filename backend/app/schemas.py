@@ -225,6 +225,7 @@ class RevenueIn(BaseModel):
     city_id: str | None = None
     client_id: str | None = None
     customer_id: str | None = None
+    customer_name: str | None = None  # find-or-create B2C person
     package_id: str | None = None
     diagnostic_partner_id: str | None = None
     clinician_id: str | None = None
@@ -234,6 +235,34 @@ class RevenueIn(BaseModel):
     description: str | None = None
     source: str | None = None
     subcategory: str | None = None
+
+
+class RevenueLineIn(BaseModel):
+    package_id: str | None = None
+    quantity: Decimal = 1
+    amount: Decimal
+    description: str | None = None
+
+
+class RevenueBatchIn(BaseModel):
+    """One posting session — optionally multiple package lines for the same client/person."""
+    txn_date: date
+    channel: str = "b2b"
+    business_model: str | None = None
+    camp_id: str | None = None
+    city_id: str | None = None
+    client_id: str | None = None
+    customer_id: str | None = None
+    customer_name: str | None = None
+    clinician_id: str | None = None
+    payment_status: str = "paid"
+    payment_method: str | None = "upi"
+    description: str | None = None
+    source: str | None = None
+    subcategory: str | None = None
+    amount: Decimal | None = None  # used when lines is empty (consultation / other)
+    quantity: Decimal = 1
+    lines: list[RevenueLineIn] = []
 
 
 class ScenarioIn(BaseModel):

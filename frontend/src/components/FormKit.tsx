@@ -5,6 +5,7 @@ import { api, apiUrl } from "../lib/api";
 export type Lookups = {
   cities: { id: string; name: string }[];
   clients: { id: string; name: string }[];
+  customers?: { id: string; name: string }[];
   packages: { id: string; name: string; selling_price?: number }[];
   partners: { id: string; name: string }[];
   vendors: { id: string; name: string }[];

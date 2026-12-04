@@ -301,49 +301,229 @@ export function ExpenseForm({
 
 const REVENUE_CHANNELS = [
   ["b2b", "B2B"],
-  ["app", "B2C / App"],
   ["b2c", "B2C"],
   ["consultation", "Consultation"],
   ["other", "Other"],
 ] as const;
 
+/** Hide legacy "app" / "B2C / App" from the picker — B2C covers that channel. */
+const HIDDEN_REVENUE_CHANNELS = new Set(["app", "b2c_app", "b2c_/_app"]);
+
+const B2C_SOURCES = [
+  ["app", "App"],
+  ["website", "Website"],
+  ["direct_contact", "Direct contact"],
+  ["b2b_upsell", "B2B upsell"],
+] as const;
+
+const PAYMENT_STATUS = [
+  ["paid", "Paid"],
+  ["unpaid", "Unpaid"],
+] as const;
+
+type RevPkgLine = {
+  id: string;
+  package_id: string;
+  quantity: string;
+  rate: string;
+  amount: string;
+};
+
+function newRevPkgLine(partial?: Partial<RevPkgLine>): RevPkgLine {
+  return {
+    id: `rev-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+    package_id: "",
+    quantity: "1",
+    rate: "",
+    amount: "",
+    ...partial,
+  };
+}
+
+function normalizeChannelKey(raw: string): string {
+  const c = (raw || "").toLowerCase();
+  if (c === "camp") return "b2b";
+  if (c === "app") return "b2c";
+  return c;
+}
+
 export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () => void }) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
-  const channelOptions = useMemo(
-    () => mergeCreatableOptions(REVENUE_CHANNELS, lu?.revenue_channels),
-    [lu?.revenue_channels],
+  const packages = lu?.packages || [];
+  const packageOptions = useMemo(() => toOptions(packages), [packages]);
+  const channelOptions = useMemo(() => {
+    const used = (lu?.revenue_channels || []).filter((c) => {
+      const slug = c.trim().toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+      return !HIDDEN_REVENUE_CHANNELS.has(slug) && slug !== "app";
+    });
+    return mergeCreatableOptions(REVENUE_CHANNELS, used);
+  }, [lu?.revenue_channels]);
+  const sourceOptions = useMemo(
+    () => mergeCreatableOptions(B2C_SOURCES, null),
+    [],
   );
+
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [amount, setAmount] = useState("");
   const [channel, setChannel] = useState(campId ? "camp" : "b2b");
-  const [pkg, setPkg] = useState("");
   const [client, setClient] = useState("");
-  const mut = useMutation({
-    mutationFn: () =>
-      api("/revenue", {
-        method: "POST",
-        body: JSON.stringify({
-          txn_date: date,
-          amount: Number(amount),
-          channel: campId ? "camp" : channel,
-          camp_id: campId || null,
-          package_id: pkg || null,
-          client_id: client || null,
-          payment_status: channel === "b2b" || campId ? "unpaid" : "paid",
-          description: "Manual revenue entry",
-        }),
+  const [camp, setCamp] = useState(campId || "");
+  const [person, setPerson] = useState("");
+  const [source, setSource] = useState("app");
+  const [clinician, setClinician] = useState("");
+  const [paymentStatus, setPaymentStatus] = useState(campId ? "unpaid" : "paid");
+  const [notes, setNotes] = useState("");
+  const [amount, setAmount] = useState("");
+  const [lines, setLines] = useState<RevPkgLine[]>([newRevPkgLine()]);
+
+  const channelKey = campId ? "b2b" : normalizeChannelKey(channel);
+  const usesPackages = channelKey === "b2b" || channelKey === "b2c" || Boolean(campId);
+  const isConsultation = channelKey === "consultation";
+  const isOther = !usesPackages && !isConsultation;
+
+  useEffect(() => {
+    if (campId) {
+      setPaymentStatus("unpaid");
+      return;
+    }
+    setPaymentStatus(channelKey === "b2b" ? "unpaid" : "paid");
+  }, [channelKey, campId]);
+
+  const lineTotals = useMemo(() => {
+    return lines.map((line) => {
+      const qty = Number(line.quantity) || 0;
+      const rate = Number(line.rate) || 0;
+      const explicit = Number(line.amount);
+      const amount = Number.isFinite(explicit) && line.amount !== "" ? explicit : Math.round(qty * rate * 100) / 100;
+      return { ...line, qty, rate, amount };
+    });
+  }, [lines]);
+
+  const packagesTotal = useMemo(
+    () => lineTotals.reduce((sum, l) => sum + (l.amount || 0), 0),
+    [lineTotals],
+  );
+
+  const setPackageOnLine = (id: string, packageId: string) => {
+    const pkg = packages.find((p) => p.id === packageId);
+    setLines((prev) =>
+      prev.map((line) => {
+        if (line.id !== id) return line;
+        const rate = pkg?.selling_price != null ? String(pkg.selling_price) : line.rate;
+        const qty = Number(line.quantity) || 1;
+        const amount = pkg?.selling_price != null ? String(Math.round(qty * Number(rate) * 100) / 100) : line.amount;
+        return { ...line, package_id: packageId, rate, amount };
       }),
+    );
+  };
+
+  const updateLine = (id: string, patch: Partial<RevPkgLine>, recalcAmount = false) => {
+    setLines((prev) =>
+      prev.map((line) => {
+        if (line.id !== id) return line;
+        const next = { ...line, ...patch };
+        if (recalcAmount) {
+          const qty = Number(next.quantity) || 0;
+          const rate = Number(next.rate) || 0;
+          next.amount = String(Math.round(qty * rate * 100) / 100);
+        }
+        return next;
+      }),
+    );
+  };
+
+  const canSubmit = useMemo(() => {
+    if (!date) return false;
+    if (usesPackages) {
+      const valid = lineTotals.filter((l) => l.package_id && l.qty > 0 && l.amount > 0);
+      if (!valid.length) return false;
+      if (channelKey === "b2b" && !campId && !client) return false;
+      if (channelKey === "b2c" && !person.trim() && !client) return false;
+      return true;
+    }
+    if (!(Number(amount) > 0)) return false;
+    if (isConsultation && !person.trim() && !clinician) return false;
+    return true;
+  }, [date, usesPackages, lineTotals, channelKey, campId, client, person, amount, isConsultation, clinician]);
+
+  const mut = useMutation({
+    mutationFn: async () => {
+      const ch = campId ? "camp" : channel;
+      const personName = person.trim();
+      const matchedCustomer = (lu?.customers || []).find(
+        (c) => c.id === person || c.name.toLowerCase() === personName.toLowerCase(),
+      );
+      const payload: Record<string, unknown> = {
+        txn_date: date,
+        channel: ch,
+        camp_id: campId || camp || null,
+        client_id: client || null,
+        customer_id: matchedCustomer?.id || null,
+        customer_name: matchedCustomer ? null : personName || null,
+        clinician_id: clinician || null,
+        source: channelKey === "b2c" || isConsultation ? source || null : null,
+        payment_status: paymentStatus,
+        payment_method: paymentStatus === "paid" ? "upi" : null,
+        description: notes.trim() || null,
+        subcategory: null,
+      };
+
+      if (usesPackages) {
+        const valid = lineTotals.filter((l) => l.package_id && l.qty > 0 && l.amount > 0);
+        payload.lines = valid.map((l) => {
+          const pkgName = packages.find((p) => p.id === l.package_id)?.name;
+          return {
+            package_id: l.package_id,
+            quantity: l.qty,
+            amount: l.amount,
+            description: pkgName ? `${pkgName} x${l.qty}` : null,
+          };
+        });
+      } else {
+        payload.amount = Number(amount);
+        payload.quantity = 1;
+        if (isConsultation && clinician) {
+          const cl = (lu?.clinicians || []).find((c) => c.id === clinician);
+          payload.subcategory = cl?.kind || null;
+          if (!payload.description) {
+            payload.description = cl
+              ? `${cl.kind === "doctor" ? "Doctor" : "Nutrition"} consultation · ${cl.name}`
+              : "Consultation";
+          }
+        } else if (!payload.description) {
+          payload.description = isOther ? "Other revenue" : "Revenue";
+        }
+      }
+
+      return api<{ ids: string[]; count: number }>("/revenue/batch", {
+        method: "POST",
+        body: JSON.stringify(payload),
+      });
+    },
     onSuccess: () => {
       qc.invalidateQueries();
       setAmount("");
+      setNotes("");
+      setLines([newRevPkgLine()]);
       onDone?.();
     },
   });
+
   return (
-    <PanelForm title="Record revenue" submit="Post to ledger" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }}>
-      <Field label="Date"><input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required /></Field>
-      <Field label="Amount (₹)"><input className={inputClass} type="number" min="1" value={amount} onChange={(e) => setAmount(e.target.value)} required /></Field>
+    <PanelForm
+      title="Record revenue"
+      submit="Post to ledger"
+      busy={mut.isPending}
+      fieldsClassName="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (!canSubmit) return;
+        mut.mutate();
+      }}
+    >
+      <Field label="Date">
+        <input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+      </Field>
       {campId ? null : (
         <Field label="Channel">
           <CreatableSelect
@@ -355,27 +535,266 @@ export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () =
           />
         </Field>
       )}
-      <Field label="Package">
+      <Field label="Payment">
         <CreatableSelect
-          value={pkg}
-          onChange={setPkg}
-          options={toOptions(lu?.packages)}
-          emptyOption="—"
+          value={paymentStatus}
+          onChange={setPaymentStatus}
+          options={PAYMENT_STATUS.map(([value, label]) => ({ value, label }))}
           allowCreate={false}
-          placeholder="Type package…"
+          placeholder="Payment status…"
+          required
         />
       </Field>
-      <Field label="Client">
-        <CreatableSelect
-          value={client}
-          onChange={setClient}
-          options={toOptions(lu?.clients)}
-          emptyOption="—"
-          allowCreate={false}
-          placeholder="Type client…"
+
+      {channelKey === "b2b" || campId ? (
+        <>
+          <Field label="Client *">
+            <CreatableSelect
+              value={client}
+              onChange={setClient}
+              options={toOptions(lu?.clients)}
+              emptyOption="—"
+              allowCreate={false}
+              placeholder="Type client…"
+              required={!campId}
+            />
+          </Field>
+          {campId ? null : (
+            <Field label="Camp">
+              <CreatableSelect
+                value={camp}
+                onChange={setCamp}
+                options={toOptions(lu?.camps)}
+                emptyOption="—"
+                allowCreate={false}
+                placeholder="Optional camp…"
+              />
+            </Field>
+          )}
+        </>
+      ) : null}
+
+      {channelKey === "b2c" ? (
+        <>
+          <Field label="Customer / person *">
+            <input
+              className={inputClass}
+              list="rev-customers"
+              value={person}
+              onChange={(e) => setPerson(e.target.value)}
+              placeholder="Type name…"
+              required
+            />
+            <datalist id="rev-customers">
+              {(lu?.customers || []).map((c) => (
+                <option key={c.id} value={c.name} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="Booked via">
+            <CreatableSelect
+              value={source}
+              onChange={setSource}
+              options={sourceOptions}
+              placeholder="App, website…"
+            />
+          </Field>
+        </>
+      ) : null}
+
+      {isConsultation ? (
+        <>
+          <Field label="Booked by">
+            <input
+              className={inputClass}
+              list="rev-consult-customers"
+              value={person}
+              onChange={(e) => setPerson(e.target.value)}
+              placeholder="Person name…"
+            />
+            <datalist id="rev-consult-customers">
+              {(lu?.customers || []).map((c) => (
+                <option key={c.id} value={c.name} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="Consulted by">
+            <CreatableSelect
+              value={clinician}
+              onChange={setClinician}
+              options={(lu?.clinicians || []).map((c) => ({
+                value: c.id,
+                label: `${c.name} (${c.kind === "doctor" ? "Doctor" : "Nutritionist"})`,
+              }))}
+              emptyOption="—"
+              allowCreate={false}
+              placeholder="Doctor / nutritionist…"
+            />
+          </Field>
+          <Field label="Amount (₹) *">
+            <input
+              className={inputClass}
+              type="number"
+              min="1"
+              step="0.01"
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              required
+            />
+          </Field>
+        </>
+      ) : null}
+
+      {isOther ? (
+        <Field label="Amount (₹) *">
+          <input
+            className={inputClass}
+            type="number"
+            min="1"
+            step="0.01"
+            value={amount}
+            onChange={(e) => setAmount(e.target.value)}
+            required
+          />
+        </Field>
+      ) : null}
+
+      <Field label="Notes">
+        <input
+          className={inputClass}
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="Optional note…"
         />
       </Field>
-      {mut.isError ? <p className="text-sm text-sf-accent md:col-span-3">{(mut.error as Error).message}</p> : null}
+
+      {usesPackages ? (
+        <div className="md:col-span-2 lg:col-span-3">
+          <div className="mb-2 flex flex-wrap items-end justify-between gap-2">
+            <div>
+              <div className="text-[12px] font-medium text-muted-foreground">Packages booked</div>
+              <p className="mt-0.5 text-xs text-muted-foreground">
+                Add one or more packages for this {channelKey === "b2c" ? "customer" : "client"} — qty is packages booked
+              </p>
+            </div>
+            <button
+              type="button"
+              className="btn-secondary inline-flex h-8 items-center gap-1 text-xs"
+              onClick={() => setLines((prev) => [...prev, newRevPkgLine()])}
+            >
+              <Plus className="h-3.5 w-3.5" />
+              Add package
+            </button>
+          </div>
+          <div className="overflow-x-auto rounded-xl border border-border">
+            <table className="w-full min-w-[640px] text-left text-sm">
+              <thead>
+                <tr className="border-b border-border/80 bg-surface-soft/80">
+                  <th className="px-3 py-2 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                    Package
+                  </th>
+                  <th className="w-28 px-3 py-2 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                    Qty booked
+                  </th>
+                  <th className="w-32 px-3 py-2 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                    Rate (₹)
+                  </th>
+                  <th className="w-36 px-3 py-2 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
+                    Amount (₹)
+                  </th>
+                  <th className="w-12 px-2 py-2" />
+                </tr>
+              </thead>
+              <tbody>
+                {lines.map((line) => (
+                  <tr key={line.id} className="border-b border-border/50 last:border-0">
+                    <td className="px-3 py-2">
+                      <CreatableSelect
+                        value={line.package_id}
+                        onChange={(v) => setPackageOnLine(line.id, v)}
+                        options={packageOptions}
+                        allowCreate={false}
+                        placeholder="Select package…"
+                        required
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        className={`${inputClass} text-right`}
+                        type="number"
+                        min="1"
+                        step="1"
+                        value={line.quantity}
+                        onChange={(e) => updateLine(line.id, { quantity: e.target.value }, true)}
+                        required
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        className={`${inputClass} text-right`}
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={line.rate}
+                        onChange={(e) => updateLine(line.id, { rate: e.target.value }, true)}
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        className={`${inputClass} text-right`}
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={line.amount}
+                        onChange={(e) => updateLine(line.id, { amount: e.target.value })}
+                        required
+                      />
+                    </td>
+                    <td className="px-2 py-2 text-center">
+                      <button
+                        type="button"
+                        className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted hover:text-negative disabled:opacity-40"
+                        disabled={lines.length <= 1}
+                        onClick={() => setLines((prev) => prev.filter((l) => l.id !== line.id))}
+                        aria-label="Remove package line"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+              <tfoot>
+                <tr className="bg-surface-soft/50">
+                  <td className="px-3 py-2.5 text-xs font-medium text-muted-foreground" colSpan={3}>
+                    Total · {lineTotals.filter((l) => l.package_id).length} package line
+                    {lineTotals.filter((l) => l.package_id).length === 1 ? "" : "s"}
+                  </td>
+                  <td className="num px-3 py-2.5 text-right text-sm font-semibold">
+                    {inrExact(packagesTotal)}
+                  </td>
+                  <td />
+                </tr>
+              </tfoot>
+            </table>
+          </div>
+        </div>
+      ) : null}
+
+      {!canSubmit ? (
+        <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">
+          {usesPackages
+            ? channelKey === "b2b"
+              ? "Select a client and at least one package with qty and amount."
+              : "Add a customer/person and at least one package with qty and amount."
+            : isConsultation
+              ? "Enter amount, and ideally who booked / who consulted."
+              : "Enter an amount to post."}
+        </p>
+      ) : null}
+      {mut.isError ? (
+        <p className="text-sm text-sf-accent md:col-span-3">{(mut.error as Error).message}</p>
+      ) : null}
     </PanelForm>
   );
 }

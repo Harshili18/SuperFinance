@@ -9,6 +9,7 @@ from app.models import (
     City,
     Client,
     Clinician,
+    Customer,
     DiagnosticPartner,
     Employee,
     Expense,
@@ -82,6 +83,12 @@ def lookups(db: Session = Depends(get_db), user: User = Depends(current_user)):
     return {
         "cities": [{"id": x.id, "name": x.name} for x in db.scalars(select(City).where(City.org_id == org))],
         "clients": [{"id": x.id, "name": x.name} for x in db.scalars(select(Client).where(Client.org_id == org, Client.status == "active"))],
+        "customers": [
+            {"id": x.id, "name": x.display_name}
+            for x in db.scalars(
+                select(Customer).where(Customer.org_id == org).order_by(Customer.display_name).limit(300)
+            ).all()
+        ],
         "packages": [{"id": x.id, "name": x.name, "selling_price": float(x.selling_price)} for x in db.scalars(select(Package).where(Package.org_id == org, Package.is_active.is_(True)))],
         "partners": [{"id": x.id, "name": x.name} for x in db.scalars(select(DiagnosticPartner).where(DiagnosticPartner.org_id == org, DiagnosticPartner.status == "active"))],
         "vendors": [{"id": x.id, "name": x.name} for x in db.scalars(select(Vendor).where(Vendor.org_id == org))],

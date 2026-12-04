@@ -8,7 +8,22 @@ from sqlalchemy.orm import Session, joinedload
 from app.core.config import settings
 from app.db.session import get_db
 from app.deps import current_user, require
-from app.models import Camp, Client, Clinician, Customer, Document, Employee, Expense, Invoice, InvoiceItem, Package, Payment, Reimbursement, User, uid
+from app.models import (
+    Camp,
+    Client,
+    Clinician,
+    Customer,
+    Document,
+    Employee,
+    Expense,
+    Invoice,
+    InvoiceItem,
+    Package,
+    Payment,
+    Reimbursement,
+    User,
+    uid,
+)
 from app.schemas import (
     ClinicianPayoutIn,
     ExpenseBulkIn,
@@ -18,6 +33,7 @@ from app.schemas import (
     PaymentIn,
     ReimbursementBulkIn,
     ReimbursementIn,
+    RevenueBatchIn,
     RevenueIn,
 )
 from app.services.ledger import CATEGORY_ACCOUNT, REVENUE_ACCOUNT, audit, post_transaction, void_transaction
@@ -293,33 +309,163 @@ def list_payments(db: Session = Depends(get_db), user: User = Depends(current_us
     ]}
 
 
+def _resolve_customer_id(
+    db: Session,
+    *,
+    org_id: str,
+    customer_id: str | None,
+    customer_name: str | None,
+    channel: str | None = None,
+) -> str | None:
+    if customer_id:
+        cust = db.get(Customer, customer_id)
+        if cust and cust.org_id == org_id:
+            return cust.id
+    name = (customer_name or "").strip()
+    if not name:
+        return None
+    existing = db.scalar(
+        select(Customer).where(
+            Customer.org_id == org_id,
+            func.lower(Customer.display_name) == name.lower(),
+        )
+    )
+    if existing:
+        return existing.id
+    n = db.scalar(select(func.count()).select_from(Customer).where(Customer.org_id == org_id)) or 0
+    cust = Customer(
+        org_id=org_id,
+        external_id=f"CUS-{int(n) + 1001}",
+        display_name=name,
+        channel=(channel or "b2c")[:40],
+    )
+    db.add(cust)
+    db.flush()
+    return cust.id
+
+
+def _post_revenue_line(
+    db: Session,
+    *,
+    user: User,
+    txn_date,
+    amount: Decimal,
+    channel: str,
+    payment_status: str,
+    payment_method: str | None,
+    description: str | None,
+    business_model: str | None,
+    camp_id: str | None,
+    city_id: str | None,
+    client_id: str | None,
+    customer_id: str | None,
+    package_id: str | None,
+    diagnostic_partner_id: str | None,
+    clinician_id: str | None,
+    quantity: Decimal,
+    source: str | None,
+    subcategory: str | None,
+    tax_amount: Decimal = Decimal("0"),
+    discount_amount: Decimal = Decimal("0"),
+):
+    account = REVENUE_ACCOUNT.get(channel, "4090")
+    contra = "1010" if payment_status == "paid" else "1100"
+    consult_type = subcategory
+    if channel == "consultation" and clinician_id and not consult_type:
+        cl = db.get(Clinician, clinician_id)
+        if cl and cl.org_id == user.org_id:
+            consult_type = cl.kind
+    return post_transaction(
+        db, org_id=user.org_id, user_id=user.id, txn_date=txn_date,
+        txn_type="revenue", amount=amount, tax_amount=tax_amount, discount_amount=discount_amount,
+        account_code=account, contra_code=contra, description=description,
+        payment_status=payment_status, payment_method=payment_method, category=channel,
+        subcategory=consult_type,
+        dimensions={
+            "camp_id": camp_id, "city_id": city_id, "client_id": client_id,
+            "customer_id": customer_id, "package_id": package_id,
+            "diagnostic_partner_id": diagnostic_partner_id, "clinician_id": clinician_id,
+            "quantity": quantity, "channel": channel,
+            "business_model": business_model or ("b2b" if channel in {"b2b", "camp"} else "b2c"),
+            "source": source or channel,
+        },
+    )
+
+
 @router.post("/revenue")
 def record_revenue(body: RevenueIn, db: Session = Depends(get_db), user: User = Depends(require("create"))):
     channel = body.channel
-    account = REVENUE_ACCOUNT.get(channel, "4090")
-    contra = "1010" if body.payment_status == "paid" else "1100"
-    consult_type = body.subcategory
-    if channel == "consultation" and body.clinician_id and not consult_type:
-        cl = db.get(Clinician, body.clinician_id)
-        if cl and cl.org_id == user.org_id:
-            consult_type = cl.kind
-    txn = post_transaction(
-        db, org_id=user.org_id, user_id=user.id, txn_date=body.txn_date,
-        txn_type="revenue", amount=body.amount, tax_amount=body.tax_amount, discount_amount=body.discount_amount,
-        account_code=account, contra_code=contra, description=body.description,
-        payment_status=body.payment_status, payment_method=body.payment_method, category=channel,
-        subcategory=consult_type,
-        dimensions={
-            "camp_id": body.camp_id, "city_id": body.city_id, "client_id": body.client_id,
-            "customer_id": body.customer_id, "package_id": body.package_id,
-            "diagnostic_partner_id": body.diagnostic_partner_id, "clinician_id": body.clinician_id,
-            "quantity": body.quantity, "channel": channel,
-            "business_model": body.business_model or ("b2b" if channel in {"b2b", "camp"} else "b2c"),
-            "source": body.source or channel,
-        },
+    customer_id = _resolve_customer_id(
+        db, org_id=user.org_id, customer_id=body.customer_id,
+        customer_name=body.customer_name, channel=channel,
+    )
+    txn = _post_revenue_line(
+        db, user=user, txn_date=body.txn_date, amount=body.amount, channel=channel,
+        payment_status=body.payment_status, payment_method=body.payment_method,
+        description=body.description, business_model=body.business_model,
+        camp_id=body.camp_id, city_id=body.city_id, client_id=body.client_id,
+        customer_id=customer_id, package_id=body.package_id,
+        diagnostic_partner_id=body.diagnostic_partner_id, clinician_id=body.clinician_id,
+        quantity=body.quantity, source=body.source, subcategory=body.subcategory,
+        tax_amount=body.tax_amount, discount_amount=body.discount_amount,
     )
     db.commit()
     return {"id": txn.id}
+
+
+@router.post("/revenue/batch")
+def record_revenue_batch(body: RevenueBatchIn, db: Session = Depends(get_db), user: User = Depends(require("create"))):
+    channel = body.channel if not body.camp_id else (body.channel or "camp")
+    if body.camp_id and channel in {"b2b", "camp"}:
+        channel = "camp"
+    customer_id = _resolve_customer_id(
+        db, org_id=user.org_id, customer_id=body.customer_id,
+        customer_name=body.customer_name, channel=channel,
+    )
+    lines = body.lines or []
+    ids: list[str] = []
+
+    if lines:
+        for line in lines:
+            if line.amount is None or Decimal(line.amount) <= 0:
+                raise HTTPException(400, "Each package line needs an amount greater than 0.")
+            qty = line.quantity if line.quantity and line.quantity > 0 else Decimal("1")
+            pkg_name = None
+            if line.package_id:
+                pkg = db.get(Package, line.package_id)
+                if pkg and pkg.org_id == user.org_id:
+                    pkg_name = pkg.name
+            desc = line.description or (
+                f"{pkg_name} x{int(qty)}" if pkg_name else (body.description or "Package sale")
+            )
+            if body.description and line.description is None and pkg_name:
+                desc = f"{body.description} · {pkg_name} x{int(qty)}"
+            txn = _post_revenue_line(
+                db, user=user, txn_date=body.txn_date, amount=Decimal(line.amount), channel=channel,
+                payment_status=body.payment_status, payment_method=body.payment_method,
+                description=desc, business_model=body.business_model,
+                camp_id=body.camp_id, city_id=body.city_id, client_id=body.client_id,
+                customer_id=customer_id, package_id=line.package_id,
+                diagnostic_partner_id=None, clinician_id=body.clinician_id,
+                quantity=qty, source=body.source, subcategory=body.subcategory,
+            )
+            ids.append(txn.id)
+    else:
+        if body.amount is None or Decimal(body.amount) <= 0:
+            raise HTTPException(400, "Amount is required when there are no package lines.")
+        txn = _post_revenue_line(
+            db, user=user, txn_date=body.txn_date, amount=Decimal(body.amount), channel=channel,
+            payment_status=body.payment_status, payment_method=body.payment_method,
+            description=body.description, business_model=body.business_model,
+            camp_id=body.camp_id, city_id=body.city_id, client_id=body.client_id,
+            customer_id=customer_id, package_id=None,
+            diagnostic_partner_id=None, clinician_id=body.clinician_id,
+            quantity=body.quantity or Decimal("1"), source=body.source, subcategory=body.subcategory,
+        )
+        ids.append(txn.id)
+
+    db.commit()
+    return {"ids": ids, "count": len(ids)}
 
 
 def _qty_from_description(description: str | None) -> int | None:
