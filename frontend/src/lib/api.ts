@@ -43,22 +43,34 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       credentials: "include",
       headers,
     });
-  let res = await send();
+  let res: Response;
+  try {
+    res = await send();
+  } catch {
+    throw new ApiError("Can't reach the API. Check that the backend is running.", 0);
+  }
   if (res.status === 401 && !path.startsWith("/auth/")) {
     const ok = await tryRefresh();
-    if (ok) res = await send();
-    else {
+    if (ok) {
+      try {
+        res = await send();
+      } catch {
+        throw new ApiError("Can't reach the API. Check that the backend is running.", 0);
+      }
+    } else {
       if (window.location.pathname !== "/login") window.location.href = "/login";
       throw new ApiError("Please sign in.", 401);
     }
   }
   if (!res.ok) {
-    let detail = res.statusText;
+    let detail = res.statusText || `Request failed (${res.status})`;
     try {
       const body = await res.json();
-      detail = body.detail || detail;
+      if (typeof body?.detail === "string") detail = body.detail;
+      else if (Array.isArray(body?.detail)) detail = body.detail.map((d: { msg?: string }) => d.msg || String(d)).join("; ");
+      else if (body?.detail != null) detail = String(body.detail);
     } catch {
-      /* ignore */
+      /* ignore non-JSON error bodies */
     }
     throw new ApiError(detail, res.status);
   }

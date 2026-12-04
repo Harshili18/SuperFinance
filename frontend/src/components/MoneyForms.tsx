@@ -205,6 +205,24 @@ export function ExpenseForm({
           required
         />
       </Field>
+      <div className="md:col-span-1 lg:col-span-2">
+        <Field label="Description">
+          <input
+            className={inputClass}
+            value={desc}
+            onChange={(e) => setDesc(e.target.value)}
+            placeholder={
+              isLab
+                ? billingMode === "prepaid"
+                  ? "e.g. 50 tests @ ₹X"
+                  : "e.g. 42 tests @ ₹X"
+                : category === "metsights"
+                  ? "e.g. 80 reports × ₹150"
+                  : "Optional"
+            }
+          />
+        </Field>
+      </div>
       {category === "software" ? (
         <Field label="Tool">
           <CreatableSelect
@@ -268,24 +286,6 @@ export function ExpenseForm({
           />
         </Field>
       ) : null}
-      <div className={!campId ? "md:col-span-1 lg:col-span-2" : "md:col-span-2 lg:col-span-3"}>
-        <Field label="Description">
-          <input
-            className={inputClass}
-            value={desc}
-            onChange={(e) => setDesc(e.target.value)}
-            placeholder={
-              isLab
-                ? billingMode === "prepaid"
-                  ? "e.g. 50 tests @ ₹X"
-                  : "e.g. 42 tests @ ₹X"
-                : category === "metsights"
-                  ? "e.g. 80 reports × ₹150"
-                  : "Optional"
-            }
-          />
-        </Field>
-      </div>
       {isDelivery ? (
         <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">
           {category === "lab_partners"
@@ -547,7 +547,7 @@ export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () =
         />
       </Field>
 
-      {channelKey === "b2b" || campId ? (
+      {channelKey === "b2b" && !campId ? (
         <>
           <Field label="Client *">
             <CreatableSelect
@@ -557,21 +557,19 @@ export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () =
               emptyOption="—"
               allowCreate={false}
               placeholder="Type client…"
-              required={!campId}
+              required
             />
           </Field>
-          {campId ? null : (
-            <Field label="Camp">
-              <CreatableSelect
-                value={camp}
-                onChange={setCamp}
-                options={toOptions(lu?.camps)}
-                emptyOption="—"
-                allowCreate={false}
-                placeholder="Optional camp…"
-              />
-            </Field>
-          )}
+          <Field label="Camp">
+            <CreatableSelect
+              value={camp}
+              onChange={setCamp}
+              options={toOptions(lu?.camps)}
+              emptyOption="—"
+              allowCreate={false}
+              placeholder="Optional camp…"
+            />
+          </Field>
         </>
       ) : null}
 
@@ -675,7 +673,7 @@ export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () =
             <div>
               <div className="text-[12px] font-medium text-muted-foreground">Packages booked</div>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Add one or more packages for this {channelKey === "b2c" ? "customer" : "client"} — qty is packages booked
+                Add one or more packages for this {campId ? "camp" : channelKey === "b2c" ? "customer" : "client"} — qty is packages booked
               </p>
             </div>
             <button
@@ -785,9 +783,11 @@ export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () =
       {!canSubmit ? (
         <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">
           {usesPackages
-            ? channelKey === "b2b"
-              ? "Select a client and at least one package with qty and amount."
-              : "Add a customer/person and at least one package with qty and amount."
+            ? campId
+              ? "Add at least one package with qty and amount to post revenue."
+              : channelKey === "b2b"
+                ? "Select a client and at least one package with qty and amount."
+                : "Add a customer/person and at least one package with qty and amount."
             : isConsultation
               ? "Enter amount, and ideally who booked / who consulted."
               : "Enter an amount to post."}
@@ -2255,12 +2255,12 @@ export function CampDataForm({ initial, onDone }: { initial?: CampInitial; onDon
 
           <div className="md:col-span-2 lg:col-span-3 mt-1 border-t border-border pt-3">
             <p className="text-xs font-semibold tracking-tight text-foreground">Money out</p>
-            <p className="mt-0.5 text-[11px] text-muted-foreground">Labs, phlebos, experts and staff costs — summed into Cost / Profit / ROI on the table.</p>
+            <p className="mt-0.5 text-[11px] text-muted-foreground">Metsights/Bio-AI, labs, experts and staff costs — summed into Cost / Profit / ROI on the table.</p>
           </div>
-          <Field label="Labs (₹)">
+          <Field label="Metsights / Bio-AI reports (₹)">
             <input className={inputClass} type="number" min="0" step="0.01" value={costLabs} onChange={(e) => setCostLabs(e.target.value)} placeholder="0" />
           </Field>
-          <Field label="Phlebos (₹)">
+          <Field label="Labs (₹)">
             <input className={inputClass} type="number" min="0" step="0.01" value={costPhlebos} onChange={(e) => setCostPhlebos(e.target.value)} placeholder="0" />
           </Field>
           <Field label="Experts (₹)">

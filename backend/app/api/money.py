@@ -90,6 +90,7 @@ def create_expense(body: ExpenseIn, db: Session = Depends(get_db), user: User = 
     e = Expense(org_id=user.org_id, expense_number=f"EXP-{int(n)+1:04d}", account_code=code,
                 approval_status="submitted", **payload)
     db.add(e)
+    db.flush()  # assign id before audit (entity_id is NOT NULL)
     audit(db, user.org_id, user.id, "create_expense", "expense", e.id, after=str(e.amount))
     db.commit()
     db.refresh(e)
