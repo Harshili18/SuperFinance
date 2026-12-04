@@ -502,7 +502,7 @@ export function Expenses() {
             </p>
             <div className="grid gap-3 lg:grid-cols-3">
               {bucket === "all" || bucket === "fixed" ? (
-                <section className={`surface-card p-3.5 md:p-4 ${bucket === "fixed" ? "lg:col-span-3" : "lg:col-span-1"}`}>
+                <section className="surface-card p-3.5 md:p-4 lg:col-span-1">
                   <div className="mb-2.5 flex items-center justify-between gap-3">
                     <div>
                       <h2 className="text-sm font-semibold tracking-tight">Salary by employee</h2>
@@ -533,6 +533,38 @@ export function Expenses() {
                         align: "right",
                         width: "7.5rem",
                         render: (r) => inr(Number(r.amount || r.monthly_salary), false),
+                      },
+                    ]}
+                  />
+                </section>
+              ) : null}
+
+              {bucket === "fixed" ? (
+                <section className="surface-card p-3.5 md:p-4 lg:col-span-2">
+                  <h2 className="mb-0.5 text-sm font-semibold tracking-tight">Fixed costs</h2>
+                  <p className="mb-2.5 text-xs text-muted-foreground">
+                    Line items that make up this KPI for the selected month
+                  </p>
+                  <DataTable
+                    rows={bucketExpenseRows as unknown as Record<string, unknown>[]}
+                    empty="No expenses in this category for this month."
+                    columns={[
+                      { key: "date", label: "Date" },
+                      {
+                        key: "category",
+                        label: "Category",
+                        render: (r) => prettyCampCategory(String(r.subcategory || r.category || "")),
+                      },
+                      {
+                        key: "description",
+                        label: "Description",
+                        render: (r) => String(r.description || "—"),
+                      },
+                      {
+                        key: "amount",
+                        label: "Amount",
+                        align: "right",
+                        render: (r) => inr(Number(r.amount), false),
                       },
                     ]}
                   />
@@ -651,8 +683,7 @@ export function Expenses() {
           </section>
         ) : null}
 
-        {bucket === "fixed" ||
-        bucket === "events" ||
+        {bucket === "events" ||
         bucket === "miscellaneous" ||
         bucket === "diagnostic" ||
         bucket === "bio_ai" ||
@@ -660,19 +691,17 @@ export function Expenses() {
         bucket === "marketing" ? (
           <section className="surface-card mt-3 p-3.5 md:p-4">
             <h2 className="mb-0.5 text-sm font-semibold tracking-tight">
-              {bucket === "fixed"
-                ? "Fixed costs"
-                : bucket === "events"
-                  ? "Events"
-                  : bucket === "diagnostic"
-                    ? "Diagnostic costs"
-                    : bucket === "bio_ai"
-                      ? "Bio-AI (Metsights) costs"
-                      : bucket === "consultations"
-                        ? "Consultation costs"
-                        : bucket === "marketing"
-                          ? "Marketing costs"
-                          : "Miscellaneous"}
+              {bucket === "events"
+                ? "Events"
+                : bucket === "diagnostic"
+                  ? "Diagnostic costs"
+                  : bucket === "bio_ai"
+                    ? "Bio-AI (Metsights) costs"
+                    : bucket === "consultations"
+                      ? "Consultation costs"
+                      : bucket === "marketing"
+                        ? "Marketing costs"
+                        : "Miscellaneous"}
             </h2>
             <p className="mb-2.5 text-xs text-muted-foreground">
               Line items that make up this KPI for the selected month
