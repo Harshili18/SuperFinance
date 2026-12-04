@@ -16,7 +16,6 @@ import {
   MonthlyClaimForm,
   ReimbExcelImport,
   type ReimbSeed,
-  SubscriptionForm,
 } from "../components/MoneyForms";
 
 type Exp = {
@@ -159,7 +158,7 @@ export function Expenses() {
   const qc = useQueryClient();
   const { filters } = useFilters();
   const [searchParams] = useSearchParams();
-  const [open, setOpen] = useState<"none" | "bill" | "monthly" | "subscription">("none");
+  const [open, setOpen] = useState<"none" | "bill" | "monthly">("none");
   const [expenseSeed, setExpenseSeed] = useState<ExpenseSeed | null>(null);
   const [reimbSeed, setReimbSeed] = useState<ReimbSeed | null>(null);
   const [bucket, setBucket] = useState("all");
@@ -646,32 +645,16 @@ export function Expenses() {
 
         {bucket === "all" || bucket === "subscription" ? (
           <section className="surface-card mt-3 p-3.5 md:p-4">
-            <div className="mb-2.5 flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-sm font-semibold tracking-tight">AI & software subscriptions</h2>
-                <p className="mt-0.5 text-xs text-muted-foreground">Cursor, Claude, Figma — add any other tool as an expense</p>
-              </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-2">
-                <button
-                  type="button"
-                  className={open === "subscription" ? "btn-primary h-8 text-xs" : "btn-secondary h-8 text-xs"}
-                  onClick={() => setOpen(open === "subscription" ? "none" : "subscription")}
-                >
-                  Add subscription
-                </button>
-              </div>
+            <div className="mb-2.5 min-w-0">
+              <h2 className="text-sm font-semibold tracking-tight">AI & software subscriptions</h2>
+              <p className="mt-0.5 text-xs text-muted-foreground">Cursor, Claude, Figma — add any other tool as an expense</p>
             </div>
-            {open === "subscription" ? (
-              <div className="mb-3">
-                <SubscriptionForm onDone={() => setOpen("none")} />
-              </div>
-            ) : null}
             <DataTable
               rows={filteredSubscriptions as unknown as Record<string, unknown>[]}
               empty={
                 subscriptions.length
                   ? "No subscriptions in this month."
-                  : "No subscriptions yet. Use Add subscription to add Cursor, Claude or Figma."
+                  : "No subscriptions yet. Use Add expense to add Cursor, Claude or Figma."
               }
               columns={[
                 { key: "date", label: "Date" },
