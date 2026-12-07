@@ -127,6 +127,9 @@ export function MoneyBars({
   data,
   x = "label",
   y = "amount",
+  y2,
+  yName,
+  y2Name,
   height = "md",
   className = "",
   showAllTicks = false,
@@ -136,6 +139,10 @@ export function MoneyBars({
   data: object[];
   x?: string;
   y?: string;
+  /** Optional second series (e.g. cost next to revenue). */
+  y2?: string;
+  yName?: string;
+  y2Name?: string;
   height?: "sm" | "md" | "fill";
   className?: string;
   /** Force a tick under every bar. */
@@ -146,6 +153,7 @@ export function MoneyBars({
   onBarClick?: (payload: any) => void;
 }) {
   const sizeClass = height === "fill" ? "h-full min-h-44" : height === "sm" ? "h-44" : "h-52";
+  const dual = Boolean(y2);
 
   return (
     <div className={`w-full min-w-0 ${sizeClass} ${className}`.trim()}>
@@ -163,18 +171,30 @@ export function MoneyBars({
           <YAxis tick={{ fontSize: 11, fill: TICK }} tickFormatter={(v) => inr(v)} axisLine={false} tickLine={false} width={56} />
           <Tooltip
             contentStyle={tipStyle}
-            formatter={(v: number) => inr(v, false)}
+            formatter={(v: number, name: string) => [inr(v, false), name]}
             cursor={{ fill: "rgba(15, 107, 76, 0.06)" }}
           />
+          {dual ? <Legend wrapperStyle={{ fontSize: 12, color: TICK }} iconType="circle" /> : null}
           <Bar
             dataKey={y}
+            name={yName || y}
             fill={PRIMARY}
             radius={[8, 8, 4, 4]}
-            maxBarSize={labelsInside ? 44 : 36}
+            maxBarSize={labelsInside && !dual ? 44 : dual ? 28 : 36}
             onClick={(entry: any) => onBarClick?.(entry?.payload)}
           >
-            {labelsInside ? <LabelList dataKey={x} content={InsideBarLabel} /> : null}
+            {labelsInside && !dual ? <LabelList dataKey={x} content={InsideBarLabel} /> : null}
           </Bar>
+          {y2 ? (
+            <Bar
+              dataKey={y2}
+              name={y2Name || y2}
+              fill={NEGATIVE}
+              radius={[8, 8, 4, 4]}
+              maxBarSize={28}
+              onClick={(entry: any) => onBarClick?.(entry?.payload)}
+            />
+          ) : null}
         </BarChart>
       </ResponsiveContainer>
     </div>

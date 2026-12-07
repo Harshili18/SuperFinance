@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { inr, pct } from "../lib/format";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/AppShell";
+import { MoneyBars, Panel } from "../components/Charts";
 import { KpiCard } from "../components/KpiCard";
 import { CampDataForm } from "../components/MoneyForms";
 import { CreatableSelect, downloadExport, useLookups } from "../components/FormKit";
@@ -72,6 +73,19 @@ export function Camps() {
     return { camps: rows.length, revenue, cost, profit, roiAvg, profitPct };
   }, [rows]);
 
+  const campChart = useMemo(() => {
+    return [...rows]
+      .map((r) => ({
+        camp_id: r.camp_id,
+        label: r.name.length > 16 ? `${r.name.slice(0, 15)}…` : r.name,
+        name: r.name,
+        revenue: Number(r.revenue || 0),
+        cost: Number(r.total_cost || 0),
+      }))
+      .sort((a, b) => b.revenue + b.cost - (a.revenue + a.cost))
+      .slice(0, 10);
+  }, [rows]);
+
   const focusTable = (kpi: string, key: SortKey = null) => {
     setActiveKpi(kpi);
     setSortKey(key);
@@ -105,46 +119,80 @@ export function Camps() {
 
       {open ? <CampDataForm onDone={() => setOpen(false)} /> : null}
 
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-3 xl:grid-cols-6">
-        <KpiCard
-          label="Camps"
-          kpi={{ value: totals.camps }}
-          format="number"
-          active={activeKpi === "camps"}
-          onClick={() => focusTable("camps")}
-        />
-        <KpiCard
-          label="Revenue"
-          kpi={{ value: totals.revenue }}
-          active={activeKpi === "revenue"}
-          onClick={() => focusTable("revenue", "revenue")}
-        />
-        <KpiCard
-          label="Cost"
-          kpi={{ value: totals.cost }}
-          active={activeKpi === "cost"}
-          onClick={() => focusTable("cost", "total_cost")}
-        />
-        <KpiCard
-          label="Profit"
-          kpi={{ value: totals.profit }}
-          active={activeKpi === "profit"}
-          onClick={() => focusTable("profit", "net_profit")}
-        />
-        <KpiCard
-          label="Avg ROI"
-          kpi={{ value: totals.roiAvg }}
-          format="pct"
-          active={activeKpi === "roi"}
-          onClick={() => focusTable("roi", "roi")}
-        />
-        <KpiCard
-          label="Profit %"
-          kpi={{ value: totals.profitPct }}
-          format="pct"
-          active={activeKpi === "profit_pct"}
-          onClick={() => focusTable("profit_pct", "margin")}
-        />
+      <div className="grid items-stretch gap-3 lg:grid-cols-2">
+        <div className="grid h-full auto-rows-fr grid-cols-2 gap-2 sm:grid-cols-3">
+          <KpiCard
+            className="h-full"
+            label="Camps"
+            kpi={{ value: totals.camps }}
+            format="number"
+            active={activeKpi === "camps"}
+            onClick={() => focusTable("camps")}
+          />
+          <KpiCard
+            className="h-full"
+            label="Revenue"
+            kpi={{ value: totals.revenue }}
+            active={activeKpi === "revenue"}
+            onClick={() => focusTable("revenue", "revenue")}
+          />
+          <KpiCard
+            className="h-full"
+            label="Cost"
+            kpi={{ value: totals.cost }}
+            active={activeKpi === "cost"}
+            onClick={() => focusTable("cost", "total_cost")}
+          />
+          <KpiCard
+            className="h-full"
+            label="Profit"
+            kpi={{ value: totals.profit }}
+            active={activeKpi === "profit"}
+            onClick={() => focusTable("profit", "net_profit")}
+          />
+          <KpiCard
+            className="h-full"
+            label="Avg ROI"
+            kpi={{ value: totals.roiAvg }}
+            format="pct"
+            active={activeKpi === "roi"}
+            onClick={() => focusTable("roi", "roi")}
+          />
+          <KpiCard
+            className="h-full"
+            label="Profit %"
+            kpi={{ value: totals.profitPct }}
+            format="pct"
+            active={activeKpi === "profit_pct"}
+            onClick={() => focusTable("profit_pct", "margin")}
+          />
+        </div>
+        <Panel
+          className="flex h-full min-h-0 flex-col"
+          title="Revenue & cost by camp"
+          description="Top camps by activity — click a bar to open the camp"
+        >
+          <div className="min-h-0 flex-1">
+            {campChart.length ? (
+              <MoneyBars
+                data={campChart}
+                x="label"
+                y="revenue"
+                y2="cost"
+                yName="Revenue"
+                y2Name="Cost"
+                height="fill"
+                showAllTicks
+                onBarClick={(payload) => {
+                  const campId = payload?.camp_id as string | undefined;
+                  if (campId) nav(`/camps/${campId}`);
+                }}
+              />
+            ) : (
+              <p className="py-8 text-center text-sm text-muted-foreground">No camp money yet.</p>
+            )}
+          </div>
+        </Panel>
       </div>
 
       <section ref={tableRef} className="scroll-mt-20">

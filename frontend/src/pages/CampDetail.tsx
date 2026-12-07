@@ -8,62 +8,49 @@ import { PageHeader } from "../components/AppShell";
 import { MoneyBars, MoneyPie } from "../components/Charts";
 import { DataTable } from "../components/DataTable";
 import { KpiCard } from "../components/KpiCard";
-import { CampTravellerForm } from "../components/MoneyForms";
 import { Chips, Pill, Section, labelizeOption } from "../components/FormKit";
 
 type MoneyOutBarKey =
-  | "reimbursements"
+  | "camp_claims"
   | "goodie_bags"
   | "marketing_materials"
   | "logistics"
-  | "travel"
-  | "food"
-  | "stay"
   | "diagnostic_labs"
   | "metsights"
   | "experts"
-  | "staff"
-  | "venue"
-  | "medical"
+  | "salaries"
   | "other";
 
 const MONEY_OUT_BARS: { key: MoneyOutBarKey; label: string }[] = [
-  { key: "reimbursements", label: "Reimbursements" },
+  { key: "camp_claims", label: "Camp claims" },
   { key: "goodie_bags", label: "Goodie bags" },
   { key: "marketing_materials", label: "Marketing materials" },
   { key: "logistics", label: "Logistics" },
-  { key: "travel", label: "Travel" },
-  { key: "food", label: "Food" },
-  { key: "stay", label: "Stay" },
   { key: "diagnostic_labs", label: "Diagnostic labs" },
   { key: "metsights", label: "Metsights / Bio-AI engine" },
   { key: "experts", label: "Experts" },
-  { key: "staff", label: "Employees / staff" },
-  { key: "venue", label: "Venue" },
-  { key: "medical", label: "Medical" },
+  { key: "salaries", label: "Salaries" },
   { key: "other", label: "Other costs" },
 ];
 
 const DIAGNOSTIC_LABS_CATS = new Set(["lab_partners", "lab", "diagnostic", "phlebotomist"]);
 const EXPERTS_CATS = new Set(["doctors", "nutritionists"]);
-const STAFF_CATS = new Set(["staffing", "salaries"]);
+const SALARIES_CATS = new Set(["staffing", "salaries"]);
+const CAMP_CLAIM_CATS = new Set(["travel", "food", "stay", "reimbursement", "reimbursements"]);
 
 function txnToMoneyOutBarKey(txn: { type: string; category?: string }): MoneyOutBarKey {
   const t = String(txn.type || "").toLowerCase();
   const c = String(txn.category || "").toLowerCase();
-  if (t === "reimbursement") return "reimbursements";
+  if (t === "reimbursement" || CAMP_CLAIM_CATS.has(c)) return "camp_claims";
   if (DIAGNOSTIC_LABS_CATS.has(c)) return "diagnostic_labs";
-  if (c === "metsights" || c === "phlebotomist") return "metsights";
+  if (c === "metsights") return "metsights";
   if (EXPERTS_CATS.has(c)) return "experts";
-  if (STAFF_CATS.has(c)) return "staff";
+  if (SALARIES_CATS.has(c)) return "salaries";
   if (c === "marketing_materials") return "marketing_materials";
   if (c === "goodie_bags") return "goodie_bags";
   if (c === "logistics") return "logistics";
-  if (c === "travel") return "travel";
-  if (c === "food") return "food";
-  if (c === "stay") return "stay";
-  if (c === "venue") return "venue";
-  if (c === "medical") return "medical";
+  // Venue / medical fold into other — no dedicated bars
+  if (c === "venue" || c === "medical") return "other";
   if (c === "miscellaneous" || c === "misc" || c === "other") return "other";
   return "other";
 }
@@ -202,7 +189,6 @@ export function CampDetail() {
   const [tab, setTab] = useState("overview");
   const [cityTab, setCityTab] = useState("all");
   const [activeKpi, setActiveKpi] = useState<string | null>(null);
-  const [form, setForm] = useState<"none" | "traveller">("none");
   const [expandedTraveller, setExpandedTraveller] = useState<string | null>(null);
   const [selectedMoneyOutBar, setSelectedMoneyOutBar] = useState<MoneyOutBarKey>(MONEY_OUT_BARS[0].key);
   const detailRef = useRef<HTMLElement | null>(null);
@@ -306,13 +292,25 @@ export function CampDetail() {
 
   const moneyOutChart = useMemo(() => {
     const buckets = Object.fromEntries(MONEY_OUT_BARS.map((b) => [b.key, 0])) as Record<MoneyOutBarKey, number>;
+    let campClaimExtras = 0;
     for (const t of moneyOut) {
       const amt = Math.abs(Number(t.amount || 0));
       const key = txnToMoneyOutBarKey({ type: String(t.type || ""), category: t.category });
+      if (key === "camp_claims") {
+        // Reimbursement txns are already covered by camp claim / traveller totals
+        if (String(t.type || "").toLowerCase() !== "reimbursement") {
+          campClaimExtras += amt;
+        }
+        continue;
+      }
       buckets[key] = (buckets[key] || 0) + amt;
     }
+    const claimsFromTeam =
+      Number(data?.camp_reimb_total || 0) ||
+      (data?.travellers || []).reduce((s, t) => s + Number(t.total || 0), 0);
+    buckets.camp_claims = claimsFromTeam + campClaimExtras;
     return MONEY_OUT_BARS.map((b) => ({ ...b, amount: buckets[b.key] || 0 }));
-  }, [moneyOut]);
+  }, [moneyOut, data?.camp_reimb_total, data?.travellers]);
 
   useEffect(() => {
     setCityTab("all");
@@ -327,21 +325,10 @@ export function CampDetail() {
     if (!data) {
       return { mode: "txns" as const, rows: [] as Record<string, unknown>[] };
     }
-    if (selectedMoneyOutBar === "reimbursements") {
-      const claims = (data.camp_claims || []).filter((c) => (c.kind || "camp") === "camp");
+    if (selectedMoneyOutBar === "camp_claims") {
       return {
-        mode: "claims" as const,
-        rows: claims
-          .map((c) => ({
-            id: c.id,
-            date: c.date,
-            employee: c.employee,
-            category: c.category,
-            amount: c.amount,
-            status: c.status,
-            description: c.description,
-          }))
-          .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0)),
+        mode: "team" as const,
+        travellers: [...(data.travellers || [])].sort((a, b) => Number(b.total || 0) - Number(a.total || 0)),
       };
     }
 
@@ -397,6 +384,12 @@ export function CampDetail() {
     nav(`/expenses?${params.toString()}`);
   };
 
+  const goAddClaim = () => {
+    if (!id) return;
+    const params = new URLSearchParams({ open: "claim", camp: id, bucket: "reimbursement" });
+    nav(`/expenses?${params.toString()}`);
+  };
+
   const goAddRevenue = () => {
     if (!id) return;
     const params = new URLSearchParams({ open: "1", camp: id });
@@ -425,7 +418,6 @@ export function CampDetail() {
   const kpiCost = cityTab === "all" ? data.direct_cost : filteredCost;
   const kpiProfit = cityTab === "all" ? data.net_profit : filteredProfit;
   const kpiRoi = cityTab === "all" ? data.roi : filteredRoi;
-  const showTeam = cityTab === "all" || cityTab === primaryCityId;
 
   return (
     <div className="min-w-0 space-y-3">
@@ -454,21 +446,13 @@ export function CampDetail() {
               Add expense
               <ExternalLink className="size-3.5 opacity-70" />
             </button>
-            <button
-              className={`h-8 text-xs ${form === "traveller" ? "btn-primary" : "btn-secondary"}`}
-              onClick={() => setForm((f) => (f === "traveller" ? "none" : "traveller"))}
-            >
+            <button className="btn-secondary inline-flex h-8 items-center gap-1.5 text-xs" onClick={goAddClaim}>
               Camp claim
+              <ExternalLink className="size-3.5 opacity-70" />
             </button>
           </>
         }
       />
-
-      {form === "traveller" && id ? (
-        <div className="surface-card p-3.5">
-          <CampTravellerForm campId={id} onDone={() => setForm("none")} />
-        </div>
-      ) : null}
 
       {showCityTabs ? (
         <Chips
@@ -698,33 +682,100 @@ export function CampDetail() {
                     <p className="text-xs font-semibold text-muted-foreground">
                       {MONEY_OUT_BARS.find((b) => b.key === selectedMoneyOutBar)?.label ?? "Details"}
                     </p>
-                    <span className="num text-sm font-semibold">
-                      {inr(moneyOutChart.find((b) => b.key === selectedMoneyOutBar)?.amount || 0, false)}
-                    </span>
+                    <div className="flex items-center gap-2">
+                      {selectedMoneyOutBar === "camp_claims" ? (
+                        <button
+                          type="button"
+                          className="btn-secondary inline-flex h-7 items-center gap-1.5 text-xs"
+                          onClick={goAddClaim}
+                        >
+                          Add claim
+                          <ExternalLink className="size-3 opacity-70" />
+                        </button>
+                      ) : null}
+                      <span className="num text-sm font-semibold">
+                        {inr(moneyOutChart.find((b) => b.key === selectedMoneyOutBar)?.amount || 0, false)}
+                      </span>
+                    </div>
                   </div>
 
-                  {moneyOutDetails.mode === "claims" ? (
-                    <DataTable
-                      compact
-                      rows={moneyOutDetails.rows as unknown as Record<string, unknown>[]}
-                      empty="No reimbursement lines yet for this camp."
-                      columns={[
-                        { key: "date", label: "Date" },
-                        { key: "employee", label: "For" },
-                        {
-                          key: "category",
-                          label: "Type",
-                          render: (r) => labelizeOption(String(r.category || "other")),
-                        },
-                        {
-                          key: "amount",
-                          label: "Amount",
-                          align: "right",
-                          render: (r) => <span className="text-negative">{inr(Number(r.amount || 0), false)}</span>,
-                        },
-                        { key: "status", label: "Status" },
-                      ]}
-                    />
+                  {moneyOutDetails.mode === "team" ? (
+                    moneyOutDetails.travellers.length ? (
+                      <div className="space-y-2">
+                        {moneyOutDetails.travellers.map((t) => {
+                          const open = expandedTraveller === t.employee_id;
+                          const claims = (data.camp_claims || [])
+                            .filter((c) => c.employee_id === t.employee_id || (!c.employee_id && c.employee === t.employee))
+                            .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0));
+                          const categoryEntries = Object.entries(t.categories || {}).filter(([, amount]) => amount > 0);
+                          const breakdown = categoryEntries.length
+                            ? categoryEntries.map(([cat, amount]) => `${labelizeOption(cat)} ${inr(amount, false)}`)
+                            : [
+                                t.stay ? `Stay ${inr(t.stay, false)}` : null,
+                                t.travel ? `Travel ${inr(t.travel, false)}` : null,
+                                t.food ? `Food ${inr(t.food, false)}` : null,
+                                t.other ? `Other ${inr(t.other, false)}` : null,
+                              ].filter(Boolean);
+                          return (
+                            <div key={t.employee_id} className="overflow-hidden rounded-xl bg-surface-soft">
+                              <button
+                                type="button"
+                                className="flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-muted/40"
+                                onClick={() => setExpandedTraveller(open ? null : t.employee_id)}
+                                aria-expanded={open}
+                              >
+                                <div className="min-w-0">
+                                  <div className="flex min-w-0 items-center gap-2">
+                                    <span className={`text-xs text-muted-foreground transition ${open ? "rotate-90" : ""}`}>▸</span>
+                                    <p className="truncate text-sm font-semibold">{t.employee}</p>
+                                  </div>
+                                  {!open && breakdown.length ? (
+                                    <p className="mt-0.5 truncate pl-5 text-[11px] text-muted-foreground">{breakdown.join(" · ")}</p>
+                                  ) : null}
+                                </div>
+                                <div className="flex shrink-0 items-center gap-2">
+                                  <Pill tone="camp">Camp</Pill>
+                                  <span className="num text-sm font-semibold">{inr(t.total, false)}</span>
+                                </div>
+                              </button>
+                              {open ? (
+                                <div className="space-y-2 border-t border-border/60 px-3 py-2.5">
+                                  {breakdown.length ? (
+                                    <p className="text-xs text-muted-foreground">{breakdown.join(" · ")}</p>
+                                  ) : null}
+                                  {claims.length ? (
+                                    <DataTable
+                                      compact
+                                      rows={claims as unknown as Record<string, unknown>[]}
+                                      empty=""
+                                      columns={[
+                                        {
+                                          key: "category",
+                                          label: "For",
+                                          render: (r) => labelizeOption(String(r.category || "other")),
+                                        },
+                                        { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
+                                        { key: "status", label: "Status" },
+                                        {
+                                          key: "id",
+                                          label: "",
+                                          align: "right",
+                                          render: (r) => <ClaimPay id={String(r.id)} status={String(r.status)} />,
+                                        },
+                                      ]}
+                                    />
+                                  ) : (
+                                    <p className="text-xs text-muted-foreground">No claim lines for this traveller.</p>
+                                  )}
+                                </div>
+                              ) : null}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-muted-foreground">No camp claims yet.</p>
+                    )
                   ) : null}
 
                   {moneyOutDetails.mode === "experts" ? (
@@ -772,89 +823,6 @@ export function CampDetail() {
               </>
             ) : (
               <p className="text-sm text-muted-foreground">No camp costs yet.</p>
-            )}
-          </Section>
-        ) : null}
-
-        {tab === "overview" && showTeam ? (
-          <Section title="Team on this camp" hint="Camp reimbursements — food, travel, stay and other on-site spend" actions={<span className="num text-sm font-semibold">{inr(data.camp_reimb_total || 0, false)}</span>}>
-            {(data.travellers || []).length ? (
-              <div className="space-y-2">
-                {[...(data.travellers || [])]
-                  .sort((a, b) => Number(b.total || 0) - Number(a.total || 0))
-                  .map((t) => {
-                    const open = expandedTraveller === t.employee_id;
-                    const claims = (data.camp_claims || [])
-                      .filter((c) => c.employee_id === t.employee_id || (!c.employee_id && c.employee === t.employee))
-                      .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0));
-                    const categoryEntries = Object.entries(t.categories || {}).filter(([, amount]) => amount > 0);
-                    const breakdown = categoryEntries.length
-                      ? categoryEntries.map(([cat, amount]) => `${labelizeOption(cat)} ${inr(amount, false)}`)
-                      : [
-                          t.stay ? `Stay ${inr(t.stay, false)}` : null,
-                          t.travel ? `Travel ${inr(t.travel, false)}` : null,
-                          t.food ? `Food ${inr(t.food, false)}` : null,
-                          t.other ? `Other ${inr(t.other, false)}` : null,
-                        ].filter(Boolean);
-                    return (
-                      <div key={t.employee_id} className="overflow-hidden rounded-xl bg-surface-soft">
-                        <button
-                          type="button"
-                          className="flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-muted/40"
-                          onClick={() => setExpandedTraveller(open ? null : t.employee_id)}
-                          aria-expanded={open}
-                        >
-                          <div className="min-w-0">
-                            <div className="flex min-w-0 items-center gap-2">
-                              <span className={`text-xs text-muted-foreground transition ${open ? "rotate-90" : ""}`}>▸</span>
-                              <p className="truncate text-sm font-semibold">{t.employee}</p>
-                            </div>
-                            {!open && breakdown.length ? (
-                              <p className="mt-0.5 truncate pl-5 text-[11px] text-muted-foreground">{breakdown.join(" · ")}</p>
-                            ) : null}
-                          </div>
-                          <div className="flex shrink-0 items-center gap-2">
-                            <Pill tone="camp">Camp</Pill>
-                            <span className="num text-sm font-semibold">{inr(t.total, false)}</span>
-                          </div>
-                        </button>
-                        {open ? (
-                          <div className="space-y-2 border-t border-border/60 px-3 py-2.5">
-                            {breakdown.length ? (
-                              <p className="text-xs text-muted-foreground">{breakdown.join(" · ")}</p>
-                            ) : null}
-                            {claims.length ? (
-                              <DataTable
-                                compact
-                                rows={claims as unknown as Record<string, unknown>[]}
-                                empty=""
-                                columns={[
-                                  {
-                                    key: "category",
-                                    label: "For",
-                                    render: (r) => labelizeOption(String(r.category || "other")),
-                                  },
-                                  { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
-                                  { key: "status", label: "Status" },
-                                  {
-                                    key: "id",
-                                    label: "",
-                                    align: "right",
-                                    render: (r) => <ClaimPay id={String(r.id)} status={String(r.status)} />,
-                                  },
-                                ]}
-                              />
-                            ) : (
-                              <p className="text-xs text-muted-foreground">No claim lines for this traveller.</p>
-                            )}
-                          </div>
-                        ) : null}
-                      </div>
-                    );
-                  })}
-              </div>
-            ) : (
-              <p className="text-sm text-muted-foreground">No travellers yet.</p>
             )}
           </Section>
         ) : null}

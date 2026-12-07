@@ -190,6 +190,22 @@ export function Expenses() {
     const openParam = (searchParams.get("open") || "").toLowerCase();
     const camp = searchParams.get("camp") || "";
     const city = searchParams.get("city") || "";
+    if (openParam === "claim" || openParam === "reimbursement" || openParam === "monthly") {
+      setOpen("monthly");
+      setExpenseSeed(null);
+      setDeepCampId(undefined);
+      setReimbSeed({
+        camp_id: camp || null,
+        camp_expense_type: "food",
+      });
+      selectBucket("reimbursement");
+      const next = new URLSearchParams(searchParams);
+      next.delete("open");
+      next.delete("camp");
+      next.delete("city");
+      setSearchParams(next, { replace: true });
+      return;
+    }
     if (openParam !== "expense" && openParam !== "bill") return;
     setOpen("bill");
     setDeepCampId(camp || undefined);

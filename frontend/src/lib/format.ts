@@ -98,4 +98,9 @@ export const METRIC_HELP: Record<string, string> = {
   "Closing cash": "Opening cash + cash inflows − cash outflows",
   "Burn / month": "Average gross monthly cash outflow (credits to cash/bank), not net burn",
   Contribution: "Camp or segment revenue − direct costs",
+  "Total expense": "B2C package COGS and direct costs (channel app / B2C)",
+  "Revenue by tests": "Net revenue from B2C package / app sales",
+  "Revenue by consultations": "Net revenue from standalone consultations",
+  "Total revenue": "B2C test sales + consultation revenue",
+  "Monthly sales": "Combined B2C test and consultation revenue by month",
 };

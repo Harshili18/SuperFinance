@@ -604,30 +604,51 @@ def list_revenue(db: Session = Depends(get_db), user: User = Depends(current_use
 
 @router.get("/app-revenue")
 def app_revenue(db: Session = Depends(get_db), user: User = Depends(current_user)):
-    f_app = Filters(org_id=user.org_id, channel="app")
-    f_consult = Filters(org_id=user.org_id, channel="consultation")
+    """B2C KPIs: test + consultation sales, B2C expenses, orders/AOV, monthly sales."""
     from app.services.finance import direct_costs, monthly_series
     from app.models import Transaction
-    rev = net_revenue(db, f_app)
-    rev_tests = rev  # app/package sales = diagnostic test packages
+
+    f_app = Filters(org_id=user.org_id, channel="app")
+    f_b2c = Filters(org_id=user.org_id, channel="b2c")
+    f_consult = Filters(org_id=user.org_id, channel="consultation")
+
+    rev_tests = net_revenue(db, f_app) + net_revenue(db, f_b2c)
     rev_consultations = net_revenue(db, f_consult)
-    cost = direct_costs(db, f_app)
+    rev_total = rev_tests + rev_consultations
+    # Package / B2C channel direct costs (COGS + direct expenses) — not camp delivery.
+    expenses = direct_costs(db, f_app) + direct_costs(db, f_b2c)
     count = db.scalar(
         select(func.count()).select_from(Transaction).where(
-            Transaction.org_id == user.org_id, Transaction.channel == "app",
-            Transaction.txn_type == "revenue", Transaction.status == "posted",
+            Transaction.org_id == user.org_id,
+            Transaction.channel.in_(["app", "b2c"]),
+            Transaction.txn_type == "revenue",
+            Transaction.status == "posted",
         )
     ) or 0
+
+    # Monthly sales = tests + consultations combined
+    monthly_map: dict[str, float] = {}
+    for series in (
+        monthly_series(db, f_app, ["revenue"]),
+        monthly_series(db, f_b2c, ["revenue"]),
+        monthly_series(db, f_consult, ["revenue"]),
+    ):
+        for row in series:
+            key = str(row["month"])
+            monthly_map[key] = monthly_map.get(key, 0.0) + float(row["amount"])
+    monthly = [{"month": m, "amount": monthly_map[m]} for m in sorted(monthly_map)]
+
     return {
-        "revenue": float(rev),
+        "revenue": float(rev_total),
         "transactions": int(count),
-        "aov": float(rev / count) if count else 0,
-        "cogs": float(cost),
-        "contribution": float(rev - cost),
-        "margin": float((rev - cost) / rev * 100) if rev else 0,
+        "aov": float(rev_tests / count) if count else 0,
+        "cogs": float(expenses),
+        "expenses": float(expenses),
+        "contribution": float(rev_tests - expenses),
+        "margin": float((rev_tests - expenses) / rev_tests * 100) if rev_tests else 0,
         "revenue_tests": float(rev_tests),
         "revenue_consultations": float(rev_consultations),
-        "monthly": monthly_series(db, f_app, ["revenue"]),
+        "monthly": monthly,
     }
 
 
