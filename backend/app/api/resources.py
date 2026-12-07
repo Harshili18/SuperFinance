@@ -16,6 +16,7 @@ from app.models import (
     Employee,
     Expense,
     Invoice,
+    Organization,
     Package,
     PackageCost,
     PartnerPrice,
@@ -192,8 +193,28 @@ def lookups(db: Session = Depends(get_db), user: User = Depends(current_user)):
         if c
     ]
     return {
-        "cities": [{"id": x.id, "name": x.name} for x in db.scalars(select(City).where(City.org_id == org))],
-        "clients": [{"id": x.id, "name": x.name} for x in db.scalars(select(Client).where(Client.org_id == org, Client.status == "active"))],
+        "org": (lambda o: {
+            "id": o.id,
+            "name": o.name,
+            "legal_name": o.legal_name,
+            "gstin": o.gstin,
+            "address": getattr(o, "address", None),
+            "phone": getattr(o, "phone", None),
+            "email": getattr(o, "email", None),
+            "website": getattr(o, "website", None),
+            "bank_name": getattr(o, "bank_name", None),
+            "bank_account": getattr(o, "bank_account", None),
+            "bank_ifsc": getattr(o, "bank_ifsc", None),
+            "bank_branch": getattr(o, "bank_branch", None),
+        } if o else None)(db.get(Organization, org)),
+        "cities": [{"id": x.id, "name": x.name, "state": x.state} for x in db.scalars(select(City).where(City.org_id == org))],
+        "clients": [{
+            "id": x.id,
+            "name": x.name,
+            "gstin": x.gstin,
+            "billing_address": x.billing_address,
+            "city_id": x.city_id,
+        } for x in db.scalars(select(Client).where(Client.org_id == org, Client.status == "active"))],
         "customers": [
             {"id": x.id, "name": x.display_name}
             for x in db.scalars(
@@ -294,10 +315,32 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
     if not camp or camp.org_id != user.org_id:
         raise HTTPException(404, "Camp not found.")
     pnl = camp_pnl(db, camp)
-    from app.models import Transaction
     txns = db.scalars(
         select(Transaction).where(Transaction.camp_id == camp.id, Transaction.status == "posted").order_by(Transaction.txn_date)
     ).all()
+    package_ids = {t.package_id for t in txns if t.package_id}
+    customer_ids = {t.customer_id for t in txns if t.customer_id}
+    employee_ids = {t.employee_id for t in txns if t.employee_id}
+    city_ids = {t.city_id for t in txns if t.city_id}
+    packages = {
+        p.id: p.name for p in db.scalars(select(Package).where(Package.id.in_(package_ids))).all()
+    } if package_ids else {}
+    customers = {
+        c.id: c.display_name for c in db.scalars(select(Customer).where(Customer.id.in_(customer_ids))).all()
+    } if customer_ids else {}
+    employees = {
+        e.id: e.name for e in db.scalars(select(Employee).where(Employee.id.in_(employee_ids))).all()
+    } if employee_ids else {}
+    cities = {
+        c.id: c.name for c in db.scalars(select(City).where(City.id.in_(city_ids))).all()
+    } if city_ids else {}
+
+    def _qty(t: Transaction) -> float:
+        raw = getattr(t, "quantity", None)
+        if raw is not None and float(raw) != 0:
+            return float(raw)
+        return 1.0
+
     pnl["transactions"] = [
         {
             "id": t.id,
@@ -308,6 +351,17 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
             "amount": float(t.net_amount),
             "cost_nature": t.cost_nature,
             "city_id": t.city_id,
+            "city": cities.get(t.city_id) if t.city_id else None,
+            "channel": t.channel,
+            "source": t.source,
+            "business_model": t.business_model,
+            "package_id": t.package_id,
+            "package": packages.get(t.package_id) if t.package_id else None,
+            "customer_id": t.customer_id,
+            "person": customers.get(t.customer_id) if t.customer_id else None,
+            "employee_id": t.employee_id,
+            "sold_by": employees.get(t.employee_id) if t.employee_id else None,
+            "quantity": _qty(t),
         }
         for t in txns
     ]
@@ -363,7 +417,11 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
     pnl["camp_reimb_total"] = sum(float(r.amount) for r in camp_claims)
     pnl["monthly_reimb_total"] = sum(float(r.amount) for r in monthly)
 
-    money_in = [t for t in pnl["transactions"] if t["type"] == "revenue"]
+    def _is_camp_upsell(t: dict) -> bool:
+        return (t.get("source") or "") == "camp_upsell"
+
+    money_in = [t for t in pnl["transactions"] if t["type"] == "revenue" and not _is_camp_upsell(t)]
+    camp_upsells = [t for t in pnl["transactions"] if t["type"] == "revenue" and _is_camp_upsell(t)]
     money_out = [t for t in pnl["transactions"] if t["type"] in {"cogs", "expense", "reimbursement", "payroll"}]
     cost_mix: dict[str, float] = {}
     for t in money_out:
@@ -373,9 +431,11 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
     top = mix[0] if mix else None
     cost = pnl["total_cost"] or 0
     notes = [
-        f"Profit {pnl['margin']}% of revenue." if pnl["revenue"] else "No revenue posted yet.",
+        f"Profit {pnl['margin']}% of revenue." if pnl.get("total_revenue") or pnl["revenue"] else "No revenue posted yet.",
         f"ROI {pnl['roi']}% — profit versus camp cost.",
     ]
+    if pnl.get("upsell_revenue"):
+        notes.append(f"Camp upsells added {pnl['upsell_revenue']} as B2C family bookings.")
     if top and cost:
         notes.append(f"Largest cost is {top['key'].replace('_', ' ')} at {top['amount'] / cost * 100:.0f}% of spend.")
     if pnl["net_profit"] < 0:
@@ -385,6 +445,7 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
     else:
         notes.append("Healthy margin. Keep this cost mix unless attendance drops.")
     pnl["money_in"] = money_in
+    pnl["camp_upsells"] = camp_upsells
     pnl["money_out"] = money_out
     pnl["cost_mix"] = mix
     pnl["analysis"] = notes

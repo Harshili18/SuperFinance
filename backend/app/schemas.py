@@ -125,6 +125,7 @@ class ExpenseBulkIn(BaseModel):
 class InvoiceItemIn(BaseModel):
     description: str
     package_id: str | None = None
+    hsn_sac: str | None = "9993"
     quantity: Decimal = 1
     rate: Decimal
     discount: Decimal = 0
@@ -137,9 +138,10 @@ class InvoiceIn(BaseModel):
     city_id: str | None = None
     billing_address: str | None = None
     gstin: str | None = None
+    place_of_supply: str | None = None
     invoice_date: date
     due_date: date
-    payment_terms: str | None = "Net 30"
+    payment_terms: str | None = "Within 15 working days from date of receipt of this invoice."
     notes: str | None = None
     items: list[InvoiceItemIn]
 
@@ -243,6 +245,7 @@ class RevenueIn(BaseModel):
     package_id: str | None = None
     diagnostic_partner_id: str | None = None
     clinician_id: str | None = None
+    employee_id: str | None = None  # sold-by for camp upsells
     quantity: Decimal = 1
     payment_status: str = "paid"
     payment_method: str | None = "upi"
@@ -269,6 +272,7 @@ class RevenueBatchIn(BaseModel):
     customer_id: str | None = None
     customer_name: str | None = None
     clinician_id: str | None = None
+    employee_id: str | None = None  # sold-by for camp upsells
     payment_status: str = "paid"
     payment_method: str | None = "upi"
     description: str | None = None

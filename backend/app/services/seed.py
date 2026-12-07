@@ -44,7 +44,19 @@ def seed(db: Session, force: bool = False) -> dict:
     if existing and not force:
         return {"status": "exists", "org_id": existing.id}
 
-    org = Organization(name="SUPERSSHYFT", legal_name="Supersshyft Health Technologies Pvt Ltd", gstin="27AABCU9603R1ZM")
+    org = Organization(
+        name="SUPERSSHYFT",
+        legal_name="Supersshyft Health Technologies Pvt Ltd",
+        gstin="27AABCU9603R1ZM",
+        address="Mumbai, Maharashtra, 400001",
+        phone="+91 9876543210",
+        email="invoice@supersshyft.com",
+        website="https://supersshyft.com",
+        bank_name="HDFC Bank",
+        bank_account="50200000000000",
+        bank_ifsc="HDFC0000001",
+        bank_branch="MUMBAI MAIN",
+    )
     db.add(org)
     db.flush()
 

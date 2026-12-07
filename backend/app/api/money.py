@@ -10,6 +10,7 @@ from app.db.session import get_db
 from app.deps import current_user, require
 from app.models import (
     Camp,
+    City,
     Client,
     Clinician,
     Customer,
@@ -146,8 +147,34 @@ def list_invoices(db: Session = Depends(get_db), user: User = Depends(current_us
     ]}
 
 
+_STATE_GST = {
+    "jammu and kashmir": "01", "himachal pradesh": "02", "punjab": "03", "chandigarh": "04",
+    "uttarakhand": "05", "haryana": "06", "delhi": "07", "rajasthan": "08", "uttar pradesh": "09",
+    "bihar": "10", "sikkim": "11", "arunachal pradesh": "12", "nagaland": "13", "manipur": "14",
+    "mizoram": "15", "tripura": "16", "meghalaya": "17", "assam": "18", "west bengal": "19",
+    "jharkhand": "20", "odisha": "21", "chhattisgarh": "22", "madhya pradesh": "23", "gujarat": "24",
+    "dadra and nagar haveli and daman and diu": "26", "maharashtra": "27", "karnataka": "29",
+    "goa": "30", "lakshadweep": "31", "kerala": "32", "tamil nadu": "33", "puducherry": "34",
+    "andaman and nicobar islands": "35", "telangana": "36", "andhra pradesh": "37", "ladakh": "38",
+}
+
+
+def _place_of_supply_from_client(db: Session, client) -> str | None:
+    if not client or not client.city_id:
+        return None
+    city = db.get(City, client.city_id)
+    if not city or not city.state:
+        return city.name.upper() if city and city.name else None
+    code = _STATE_GST.get(city.state.strip().lower())
+    state = city.state.strip().upper()
+    return f"{code}-{state}" if code else state
+
+
 @router.post("/invoices")
 def create_invoice(body: InvoiceIn, db: Session = Depends(get_db), user: User = Depends(require("create"))):
+    client = db.get(Client, body.client_id)
+    if not client or client.org_id != user.org_id:
+        raise HTTPException(404, "Client not found.")
     n = db.scalar(select(func.count()).select_from(Invoice).where(Invoice.org_id == user.org_id)) or 0
     subtotal = Decimal("0")
     tax = Decimal("0")
@@ -157,11 +184,23 @@ def create_invoice(body: InvoiceIn, db: Session = Depends(get_db), user: User = 
         line_tax = line * it.gst_rate / Decimal("100")
         subtotal += line
         tax += line_tax
-        items.append(InvoiceItem(description=it.description, package_id=it.package_id, quantity=it.quantity,
-                                 rate=it.rate, discount=it.discount, gst_rate=it.gst_rate, amount=line))
+        items.append(InvoiceItem(
+            description=it.description,
+            package_id=it.package_id,
+            hsn_sac=(it.hsn_sac or "9993"),
+            quantity=it.quantity,
+            rate=it.rate,
+            discount=it.discount,
+            gst_rate=it.gst_rate,
+            amount=line,
+        ))
+    billing = body.billing_address or client.billing_address
+    gstin = body.gstin or client.gstin
+    place = body.place_of_supply or _place_of_supply_from_client(db, client)
+    city_id = body.city_id or client.city_id
     inv = Invoice(
-        org_id=user.org_id, number=f"INV-{n+1:04d}", client_id=body.client_id, camp_id=body.camp_id,
-        city_id=body.city_id, billing_address=body.billing_address, gstin=body.gstin,
+        org_id=user.org_id, number=f"INV{n+1:05d}", client_id=body.client_id, camp_id=body.camp_id,
+        city_id=city_id, billing_address=billing, gstin=gstin, place_of_supply=place,
         invoice_date=body.invoice_date, due_date=body.due_date, subtotal=subtotal, tax_amount=tax,
         total=subtotal + tax, payment_terms=body.payment_terms, notes=body.notes, status="draft",
         created_by=user.id, items=items,
@@ -179,10 +218,14 @@ def get_invoice(invoice_id: str, db: Session = Depends(get_db), user: User = Dep
         raise HTTPException(404, "Invoice not found.")
     return {
         "id": inv.id, "number": inv.number, "status": inv.status, "client": inv.client.name if inv.client else None,
-        "gstin": inv.gstin, "billing_address": inv.billing_address, "date": inv.invoice_date.isoformat(),
+        "gstin": inv.gstin, "billing_address": inv.billing_address, "place_of_supply": inv.place_of_supply,
+        "date": inv.invoice_date.isoformat(),
         "due_date": inv.due_date.isoformat(), "subtotal": float(inv.subtotal), "tax": float(inv.tax_amount),
         "total": float(inv.total), "paid": float(inv.amount_paid), "notes": inv.notes, "payment_terms": inv.payment_terms,
-        "items": [{"description": x.description, "qty": float(x.quantity), "rate": float(x.rate), "amount": float(x.amount), "gst_rate": float(x.gst_rate)} for x in inv.items],
+        "items": [{
+            "description": x.description, "hsn_sac": x.hsn_sac, "qty": float(x.quantity),
+            "rate": float(x.rate), "amount": float(x.amount), "gst_rate": float(x.gst_rate),
+        } for x in inv.items],
     }
 
 
@@ -363,6 +406,7 @@ def _post_revenue_line(
     package_id: str | None,
     diagnostic_partner_id: str | None,
     clinician_id: str | None,
+    employee_id: str | None = None,
     quantity: Decimal,
     source: str | None,
     subcategory: str | None,
@@ -386,16 +430,27 @@ def _post_revenue_line(
             "camp_id": camp_id, "city_id": city_id, "client_id": client_id,
             "customer_id": customer_id, "package_id": package_id,
             "diagnostic_partner_id": diagnostic_partner_id, "clinician_id": clinician_id,
-            "quantity": quantity, "channel": channel,
+            "employee_id": employee_id, "quantity": quantity, "channel": channel,
             "business_model": business_model or ("b2b" if channel in {"b2b", "camp"} else "b2c"),
             "source": source or channel,
         },
     )
 
 
+def _normalize_revenue_channel(channel: str | None, *, camp_id: str | None, source: str | None) -> str:
+    """Camp B2B stays channel=camp; camp upsells stay B2C with source=camp_upsell."""
+    src = (source or "").strip().lower()
+    ch = (channel or "").strip().lower() or ("camp" if camp_id else "b2b")
+    if src == "camp_upsell":
+        return "b2c"
+    if camp_id and ch in {"b2b", "camp"}:
+        return "camp"
+    return ch or "b2b"
+
+
 @router.post("/revenue")
 def record_revenue(body: RevenueIn, db: Session = Depends(get_db), user: User = Depends(require("create"))):
-    channel = body.channel
+    channel = _normalize_revenue_channel(body.channel, camp_id=body.camp_id, source=body.source)
     customer_id = _resolve_customer_id(
         db, org_id=user.org_id, customer_id=body.customer_id,
         customer_name=body.customer_name, channel=channel,
@@ -407,8 +462,8 @@ def record_revenue(body: RevenueIn, db: Session = Depends(get_db), user: User = 
         camp_id=body.camp_id, city_id=body.city_id, client_id=body.client_id,
         customer_id=customer_id, package_id=body.package_id,
         diagnostic_partner_id=body.diagnostic_partner_id, clinician_id=body.clinician_id,
-        quantity=body.quantity, source=body.source, subcategory=body.subcategory,
-        tax_amount=body.tax_amount, discount_amount=body.discount_amount,
+        employee_id=body.employee_id, quantity=body.quantity, source=body.source,
+        subcategory=body.subcategory, tax_amount=body.tax_amount, discount_amount=body.discount_amount,
     )
     db.commit()
     return {"id": txn.id}
@@ -416,9 +471,9 @@ def record_revenue(body: RevenueIn, db: Session = Depends(get_db), user: User = 
 
 @router.post("/revenue/batch")
 def record_revenue_batch(body: RevenueBatchIn, db: Session = Depends(get_db), user: User = Depends(require("create"))):
-    channel = body.channel if not body.camp_id else (body.channel or "camp")
-    if body.camp_id and channel in {"b2b", "camp"}:
-        channel = "camp"
+    channel = _normalize_revenue_channel(body.channel, camp_id=body.camp_id, source=body.source)
+    if (body.source or "").strip().lower() == "camp_upsell" and not body.camp_id:
+        raise HTTPException(400, "Camp upsells need a camp.")
     customer_id = _resolve_customer_id(
         db, org_id=user.org_id, customer_id=body.customer_id,
         customer_name=body.customer_name, channel=channel,
@@ -448,7 +503,8 @@ def record_revenue_batch(body: RevenueBatchIn, db: Session = Depends(get_db), us
                 camp_id=body.camp_id, city_id=body.city_id, client_id=body.client_id,
                 customer_id=customer_id, package_id=line.package_id,
                 diagnostic_partner_id=None, clinician_id=body.clinician_id,
-                quantity=qty, source=body.source, subcategory=body.subcategory,
+                employee_id=body.employee_id, quantity=qty, source=body.source,
+                subcategory=body.subcategory,
             )
             ids.append(txn.id)
     else:
@@ -461,7 +517,8 @@ def record_revenue_batch(body: RevenueBatchIn, db: Session = Depends(get_db), us
             camp_id=body.camp_id, city_id=body.city_id, client_id=body.client_id,
             customer_id=customer_id, package_id=None,
             diagnostic_partner_id=None, clinician_id=body.clinician_id,
-            quantity=body.quantity or Decimal("1"), source=body.source, subcategory=body.subcategory,
+            employee_id=body.employee_id, quantity=body.quantity or Decimal("1"),
+            source=body.source, subcategory=body.subcategory,
         )
         ids.append(txn.id)
 
@@ -488,6 +545,8 @@ def list_revenue(db: Session = Depends(get_db), user: User = Depends(current_use
     camp_ids = {t.camp_id for t in rows if t.camp_id}
     package_ids = {t.package_id for t in rows if t.package_id}
     clinician_ids = {t.clinician_id for t in rows if getattr(t, "clinician_id", None)}
+    employee_ids = {t.employee_id for t in rows if getattr(t, "employee_id", None)}
+    city_ids = {t.city_id for t in rows if t.city_id}
     clients = {c.id: c.name for c in db.scalars(select(Client).where(Client.id.in_(client_ids))).all()} if client_ids else {}
     customers = {
         c.id: c.display_name for c in db.scalars(select(Customer).where(Customer.id.in_(customer_ids))).all()
@@ -498,6 +557,12 @@ def list_revenue(db: Session = Depends(get_db), user: User = Depends(current_use
         c.id: {"name": c.name, "kind": c.kind}
         for c in db.scalars(select(Clinician).where(Clinician.id.in_(clinician_ids))).all()
     } if clinician_ids else {}
+    employees = {
+        e.id: e.name for e in db.scalars(select(Employee).where(Employee.id.in_(employee_ids))).all()
+    } if employee_ids else {}
+    cities = {
+        c.id: c.name for c in db.scalars(select(City).where(City.id.in_(city_ids))).all()
+    } if city_ids else {}
     items = []
     for t in rows:
         cl = clinicians.get(t.clinician_id) if getattr(t, "clinician_id", None) else None
@@ -521,9 +586,13 @@ def list_revenue(db: Session = Depends(get_db), user: User = Depends(current_use
             "person": person,
             "camp_id": t.camp_id,
             "camp": camps.get(t.camp_id) if t.camp_id else None,
+            "city_id": t.city_id,
+            "city": cities.get(t.city_id) if t.city_id else None,
             "package_id": t.package_id,
             "package": packages.get(t.package_id) if t.package_id else None,
             "quantity": qty,
+            "employee_id": getattr(t, "employee_id", None),
+            "sold_by": employees.get(t.employee_id) if getattr(t, "employee_id", None) else None,
             "clinician_id": getattr(t, "clinician_id", None),
             "clinician": cl["name"] if cl else None,
             "consult_type": consult_type,

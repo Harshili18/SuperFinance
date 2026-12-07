@@ -4,8 +4,28 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent, type Keybo
 import { api, apiUrl } from "../lib/api";
 
 export type Lookups = {
-  cities: { id: string; name: string }[];
-  clients: { id: string; name: string }[];
+  org?: {
+    id: string;
+    name: string;
+    legal_name?: string | null;
+    gstin?: string | null;
+    address?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    website?: string | null;
+    bank_name?: string | null;
+    bank_account?: string | null;
+    bank_ifsc?: string | null;
+    bank_branch?: string | null;
+  } | null;
+  cities: { id: string; name: string; state?: string | null }[];
+  clients: {
+    id: string;
+    name: string;
+    gstin?: string | null;
+    billing_address?: string | null;
+    city_id?: string | null;
+  }[];
   customers?: { id: string; name: string }[];
   packages: { id: string; name: string; selling_price?: number }[];
   partners: { id: string; name: string }[];

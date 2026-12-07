@@ -24,9 +24,13 @@ type RevRow = {
   person?: string | null;
   camp_id?: string | null;
   camp?: string | null;
+  city_id?: string | null;
+  city?: string | null;
   package_id?: string | null;
   package?: string | null;
   quantity?: number | null;
+  employee_id?: string | null;
+  sold_by?: string | null;
   clinician_id?: string | null;
   clinician?: string | null;
   consult_type?: string | null;
@@ -94,6 +98,7 @@ const SOURCE_LABELS: Record<string, string> = {
   direct: "Direct contact",
   b2b_upsell: "B2B upsell",
   upsell: "B2B upsell",
+  camp_upsell: "Camp upsell",
   camp: "B2B",
   invoice: "Invoice",
 };
@@ -168,6 +173,7 @@ export function Revenue() {
   const [open, setOpen] = useState(false);
   const [deepCampId, setDeepCampId] = useState<string | undefined>(undefined);
   const [deepCityId, setDeepCityId] = useState<string | undefined>(undefined);
+  const [deepMode, setDeepMode] = useState<"upsell" | undefined>(undefined);
   const [bucket, setBucket] = useState("all");
   const [grain, setGrain] = useState("month");
   const breakdownRef = useRef<HTMLElement | null>(null);
@@ -192,14 +198,18 @@ export function Revenue() {
     const openParam = (searchParams.get("open") || "").toLowerCase();
     const camp = searchParams.get("camp") || "";
     const city = searchParams.get("city") || "";
-    if (openParam !== "1" && openParam !== "true" && openParam !== "revenue") return;
+    const modeRaw = (searchParams.get("mode") || "").toLowerCase();
+    if (openParam !== "1" && openParam !== "true" && openParam !== "revenue" && modeRaw !== "upsell") return;
     setOpen(true);
     setDeepCampId(camp || undefined);
     setDeepCityId(city || undefined);
+    setDeepMode(modeRaw === "upsell" ? "upsell" : undefined);
+    if (modeRaw === "upsell") selectBucket("b2c");
     const next = new URLSearchParams(searchParams);
     next.delete("open");
     next.delete("camp");
     next.delete("city");
+    next.delete("mode");
     setSearchParams(next, { replace: true });
   }, [searchParams, setSearchParams]);
 
@@ -299,10 +309,12 @@ export function Revenue() {
               if (open) {
                 setDeepCampId(undefined);
                 setDeepCityId(undefined);
+                setDeepMode(undefined);
                 setOpen(false);
               } else {
                 setDeepCampId(undefined);
                 setDeepCityId(undefined);
+                setDeepMode(undefined);
                 setOpen(true);
               }
             }}
@@ -316,9 +328,11 @@ export function Revenue() {
           <RevenueForm
             campId={deepCampId}
             cityId={deepCityId}
+            mode={deepMode}
             onDone={() => {
               setDeepCampId(undefined);
               setDeepCityId(undefined);
+              setDeepMode(undefined);
               setOpen(false);
             }}
           />
@@ -506,7 +520,7 @@ export function Revenue() {
             <section className="surface-card p-3.5 md:p-4">
               <h2 className="mb-0.5 text-sm font-semibold tracking-tight">B2C bookings</h2>
               <p className="mb-2.5 text-xs text-muted-foreground">
-                Clients and packages booked — by day, channel source, and quantity
+                Clients and packages booked — including camp upsells (family members at a camp)
               </p>
               <DataTable
                 rows={b2cBookings as unknown as Record<string, unknown>[]}
@@ -529,8 +543,18 @@ export function Revenue() {
                     render: (r) => sourceLabel(String(r.source || "")),
                   },
                   {
+                    key: "camp",
+                    label: "Camp",
+                    render: (r) => (r.source === "camp_upsell" ? String(r.camp || "—") : "—"),
+                  },
+                  {
+                    key: "sold_by",
+                    label: "Sold by",
+                    render: (r) => (r.source === "camp_upsell" ? String(r.sold_by || "—") : "—"),
+                  },
+                  {
                     key: "quantity",
-                    label: "Qty",
+                    label: "People",
                     align: "right",
                     render: (r) => String(rowQuantity(r as unknown as RevRow)),
                   },

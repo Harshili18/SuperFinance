@@ -1,7 +1,57 @@
 export function inrExact(n: number | null | undefined): string {
   const v = Number(n || 0);
   const sign = v < 0 ? "-" : "";
-  return `${sign}₹${Math.abs(v).toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+  return `${sign}₹${Math.abs(v).toLocaleString("en-IN", { maximumFractionDigits: 2, minimumFractionDigits: 2 })}`;
+}
+
+const ONES = [
+  "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine",
+  "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen",
+  "Seventeen", "Eighteen", "Nineteen",
+];
+const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+
+function twoDigits(n: number): string {
+  if (n < 20) return ONES[n];
+  return `${TENS[Math.floor(n / 10)]}${ONES[n % 10] ? ` ${ONES[n % 10]}` : ""}`.trim();
+}
+
+function threeDigits(n: number): string {
+  if (n < 100) return twoDigits(n);
+  const rest = n % 100;
+  return `${ONES[Math.floor(n / 100)]} Hundred${rest ? ` And ${twoDigits(rest)}` : ""}`;
+}
+
+/** Indian-style amount in words for invoice footers. */
+export function amountInWordsInr(n: number | null | undefined): string {
+  const value = Math.round((Number(n) || 0) * 100) / 100;
+  let rupees = Math.floor(value);
+  const paise = Math.round((value - rupees) * 100);
+  let words = "Zero";
+  if (rupees > 0) {
+    const parts: string[] = [];
+    const crore = Math.floor(rupees / 10_000_000);
+    rupees %= 10_000_000;
+    const lakh = Math.floor(rupees / 100_000);
+    rupees %= 100_000;
+    const thousand = Math.floor(rupees / 1_000);
+    rupees %= 1_000;
+    if (crore) parts.push(`${threeDigits(crore)} Crore`);
+    if (lakh) parts.push(`${twoDigits(lakh)} Lakh`);
+    if (thousand) parts.push(`${twoDigits(thousand)} Thousand`);
+    if (rupees) parts.push(threeDigits(rupees));
+    words = parts.join(" ");
+  }
+  let result = `INR ${words} Rupees`;
+  if (paise) result += ` And ${twoDigits(paise)} Paise`;
+  return `${result} Only.`;
+}
+
+export function formatInvoiceDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString("en-GB", { day: "2-digit", month: "short", year: "numeric" });
 }
 
 export function inr(n: number | null | undefined, compact = true): string {

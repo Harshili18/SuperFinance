@@ -122,6 +122,16 @@ type CampTxn = {
   description: string;
   amount: number;
   city_id?: string | null;
+  city?: string | null;
+  channel?: string | null;
+  source?: string | null;
+  package_id?: string | null;
+  package?: string | null;
+  customer_id?: string | null;
+  person?: string | null;
+  employee_id?: string | null;
+  sold_by?: string | null;
+  quantity?: number | null;
 };
 
 type Detail = {
@@ -138,6 +148,8 @@ type Detail = {
   status: string;
   attendees: number;
   revenue: number;
+  upsell_revenue?: number;
+  total_revenue?: number;
   direct_cost: number;
   allocated_cost: number;
   total_cost: number;
@@ -152,6 +164,7 @@ type Detail = {
   monthly_reimb_total: number;
   transactions: CampTxn[];
   money_in?: CampTxn[];
+  camp_upsells?: CampTxn[];
   money_out?: CampTxn[];
   cost_mix?: { key: string; amount: number }[];
   analysis?: string[];
@@ -215,7 +228,15 @@ export function CampDetail() {
   );
 
   const allMoneyIn = useMemo(
-    () => data?.money_in || (data?.transactions || []).filter((t) => t.type === "revenue"),
+    () =>
+      data?.money_in ||
+      (data?.transactions || []).filter((t) => t.type === "revenue" && t.source !== "camp_upsell"),
+    [data],
+  );
+  const allUpsells = useMemo(
+    () =>
+      data?.camp_upsells ||
+      (data?.transactions || []).filter((t) => t.type === "revenue" && t.source === "camp_upsell"),
     [data],
   );
   const allMoneyOut = useMemo(
@@ -228,6 +249,11 @@ export function CampDetail() {
     return allMoneyIn.filter((t) => resolveTxnCityId(t, primaryCityId) === cityTab);
   }, [allMoneyIn, cityTab, primaryCityId]);
 
+  const upsells = useMemo(() => {
+    if (cityTab === "all") return allUpsells;
+    return allUpsells.filter((t) => resolveTxnCityId(t, primaryCityId) === cityTab);
+  }, [allUpsells, cityTab, primaryCityId]);
+
   const moneyOut = useMemo(() => {
     if (cityTab === "all") return allMoneyOut;
     return allMoneyOut.filter((t) => resolveTxnCityId(t, primaryCityId) === cityTab);
@@ -237,11 +263,19 @@ export function CampDetail() {
     () => moneyIn.reduce((s, t) => s + Math.abs(Number(t.amount || 0)), 0),
     [moneyIn],
   );
+  const filteredUpsellRevenue = useMemo(
+    () => upsells.reduce((s, t) => s + Math.abs(Number(t.amount || 0)), 0),
+    [upsells],
+  );
+  const filteredUpsellPeople = useMemo(
+    () => upsells.reduce((s, t) => s + Math.max(0, Number(t.quantity || 0)), 0),
+    [upsells],
+  );
   const filteredCost = useMemo(
     () => moneyOut.reduce((s, t) => s + Math.abs(Number(t.amount || 0)), 0),
     [moneyOut],
   );
-  const filteredProfit = filteredRevenue - filteredCost;
+  const filteredProfit = filteredRevenue + filteredUpsellRevenue - filteredCost;
   const filteredRoi = filteredCost > 0 ? (filteredProfit / filteredCost) * 100 : 0;
 
   const cityRevenuePie = useMemo(() => {
@@ -370,12 +404,24 @@ export function CampDetail() {
     nav(`/revenue?${params.toString()}`);
   };
 
+  const goAddUpsell = () => {
+    if (!id) return;
+    const params = new URLSearchParams({ open: "1", mode: "upsell", camp: id });
+    if (cityTab !== "all") params.set("city", cityTab);
+    nav(`/revenue?${params.toString()}`);
+  };
+
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading camp…</p>;
   if (error || !data) return <p className="text-sm text-negative">Could not load this camp.</p>;
 
   const showCityTabs = cityIds.length > 1;
   const showCityMix = cityTab === "all" && cityIds.length > 1;
   const kpiRevenue = cityTab === "all" ? data.revenue : filteredRevenue;
+  const kpiUpsell = cityTab === "all" ? Number(data.upsell_revenue || 0) : filteredUpsellRevenue;
+  const kpiUpsellPeople =
+    cityTab === "all"
+      ? allUpsells.reduce((s, t) => s + Math.max(0, Number(t.quantity || 0)), 0)
+      : filteredUpsellPeople;
   const kpiCost = cityTab === "all" ? data.direct_cost : filteredCost;
   const kpiProfit = cityTab === "all" ? data.net_profit : filteredProfit;
   const kpiRoi = cityTab === "all" ? data.roi : filteredRoi;
@@ -398,6 +444,10 @@ export function CampDetail() {
           <>
             <button className="btn-secondary inline-flex h-8 items-center gap-1.5 text-xs" onClick={goAddRevenue}>
               Add revenue
+              <ExternalLink className="size-3.5 opacity-70" />
+            </button>
+            <button className="btn-secondary inline-flex h-8 items-center gap-1.5 text-xs" onClick={goAddUpsell}>
+              Add upsell
               <ExternalLink className="size-3.5 opacity-70" />
             </button>
             <button className="btn-secondary inline-flex h-8 items-center gap-1.5 text-xs" onClick={goAddExpense}>
@@ -431,12 +481,20 @@ export function CampDetail() {
         />
       ) : null}
 
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-8">
         <KpiCard
           label="Revenue"
           kpi={{ value: kpiRevenue }}
+          sub="Camp / B2B"
           active={activeKpi === "revenue"}
           onClick={() => focusTab("revenue", "revenue")}
+        />
+        <KpiCard
+          label="Upsells"
+          kpi={{ value: kpiUpsell }}
+          sub={kpiUpsellPeople ? `${kpiUpsellPeople} people` : "B2C family"}
+          active={activeKpi === "upsells"}
+          onClick={() => focusTab("upsells", "upsells")}
         />
         <KpiCard
           label="Direct cost"
@@ -502,6 +560,7 @@ export function CampDetail() {
           options={[
             { id: "overview", label: "Overview" },
             { id: "revenue", label: "Revenue" },
+            { id: "upsells", label: "Camp upsells" },
             { id: "expenses", label: "Expenses" },
           ]}
         />
@@ -532,6 +591,7 @@ export function CampDetail() {
         {tab === "overview" || tab === "revenue" ? (
           <Section
             title="Money in"
+            hint="Camp / B2B revenue only — family upsells are listed separately"
             actions={
               <button type="button" className="btn-secondary inline-flex h-7 items-center gap-1.5 text-xs" onClick={goAddRevenue}>
                 Add on Revenue page
@@ -546,6 +606,62 @@ export function CampDetail() {
                 { key: "date", label: "Date" },
                 { key: "description", label: "Description" },
                 { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
+              ]}
+            />
+          </Section>
+        ) : null}
+
+        {tab === "overview" || tab === "upsells" ? (
+          <Section
+            title="Camp upsells"
+            hint="B2C family bookings sold at this camp — qty is people tested"
+            actions={
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="num text-sm font-semibold">{inr(kpiUpsell, false)}</span>
+                <button type="button" className="btn-secondary inline-flex h-7 items-center gap-1.5 text-xs" onClick={goAddUpsell}>
+                  Add on Revenue page
+                  <ExternalLink className="size-3 opacity-70" />
+                </button>
+              </div>
+            }
+          >
+            <DataTable
+              rows={[...upsells].sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0)) as unknown as Record<string, unknown>[]}
+              empty="No camp upsells yet."
+              columns={[
+                { key: "date", label: "Date" },
+                {
+                  key: "person",
+                  label: "Person",
+                  render: (r) => String(r.person || "—"),
+                },
+                {
+                  key: "package",
+                  label: "Package",
+                  render: (r) => String(r.package || "—"),
+                },
+                {
+                  key: "quantity",
+                  label: "People",
+                  align: "right",
+                  render: (r) => <span className="num">{Number(r.quantity || 0) || "—"}</span>,
+                },
+                {
+                  key: "sold_by",
+                  label: "Sold by",
+                  render: (r) => String(r.sold_by || "—"),
+                },
+                {
+                  key: "city",
+                  label: "City",
+                  render: (r) => String(r.city || "—"),
+                },
+                {
+                  key: "amount",
+                  label: "Amount",
+                  align: "right",
+                  render: (r) => inr(Number(r.amount), false),
+                },
               ]}
             />
           </Section>

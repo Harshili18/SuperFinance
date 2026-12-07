@@ -699,12 +699,14 @@ def list_ledger_transactions(
 
 def camp_pnl(db: Session, camp: Camp) -> dict:
     f = Filters(org_id=camp.org_id, camp_id=camp.id)
-    rev = net_revenue(db, f)
+    total_rev = net_revenue(db, f)
+    upsell = _sum(db, f, ["revenue"], Transaction.source == "camp_upsell")
+    rev = total_rev - upsell  # B2B / camp contract revenue only
     direct = direct_costs(db, f)
     allocated = _sum(db, f, ["expense", "payroll"], Transaction.cost_nature == "allocated")
     total_cost = direct + allocated
-    contribution = rev - direct
-    net = rev - total_cost
+    contribution = total_rev - direct
+    net = total_rev - total_cost
     attendees = camp.actual_attendees or 0
     inv = total_cost if total_cost > 0 else camp.budget
     roi = float(pct(net, inv) or 0) if inv else 0
@@ -717,7 +719,7 @@ def camp_pnl(db: Session, camp: Camp) -> dict:
     flags = []
     if net < 0:
         flags.append("negative_profit")
-    if rev > 0 and pct(net, rev) is not None and float(pct(net, rev) or 0) < 20:
+    if total_rev > 0 and pct(net, total_rev) is not None and float(pct(net, total_rev) or 0) < 20:
         flags.append("low_margin")
     if camp.budget and total_cost > D(camp.budget):
         flags.append("overspend")
@@ -728,7 +730,7 @@ def camp_pnl(db: Session, camp: Camp) -> dict:
         "camp_id": camp.id,
         "name": camp.name,
         "status": camp.status,
-        "financial_status": "loss" if net < 0 else ("thin" if (rev > 0 and float(pct(net, rev) or 0) < 20) else "healthy"),
+        "financial_status": "loss" if net < 0 else ("thin" if (total_rev > 0 and float(pct(net, total_rev) or 0) < 20) else "healthy"),
         "city_id": camp.city_id,
         "client_id": camp.client_id,
         "channel": camp.channel,
@@ -746,20 +748,22 @@ def camp_pnl(db: Session, camp: Camp) -> dict:
             "cost_variance": money(total_cost - D(camp.budget)),
         },
         "revenue": money(rev),
+        "upsell_revenue": money(upsell),
+        "total_revenue": money(total_rev),
         "direct_cost": money(direct),
         "allocated_cost": money(allocated),
         "total_cost": money(total_cost),
         "contribution": money(contribution),
         "gross_profit": money(contribution),
         "net_profit": money(net),
-        "margin": float(pct(net, rev) or 0),
+        "margin": float(pct(net, total_rev) or 0),
         "roi": roi,
         "roi_definition": "Camp net profit ÷ camp investment (total cost, or budget if no cost) × 100",
         "invoice_amount": money(invoice_amount),
         "amount_collected": money(collected),
         "outstanding_receivable": money(outstanding),
         "flags": flags,
-        "revenue_per_attendee": money(rev / attendees) if attendees else 0,
+        "revenue_per_attendee": money(total_rev / attendees) if attendees else 0,
         "cost_per_attendee": money(total_cost / attendees) if attendees else 0,
         "profit_per_attendee": money(net / attendees) if attendees else 0,
     }
@@ -776,6 +780,7 @@ def camps_with_pnl(db: Session, camps: list[Camp]) -> list[dict]:
             Transaction.camp_id,
             Transaction.txn_type,
             Transaction.cost_nature,
+            Transaction.source,
             func.coalesce(func.sum(Transaction.net_amount), 0),
         )
         .where(
@@ -783,17 +788,25 @@ def camps_with_pnl(db: Session, camps: list[Camp]) -> list[dict]:
             Transaction.status == "posted",
             Transaction.camp_id.in_(ids),
         )
-        .group_by(Transaction.camp_id, Transaction.txn_type, Transaction.cost_nature)
+        .group_by(Transaction.camp_id, Transaction.txn_type, Transaction.cost_nature, Transaction.source)
     )
-    buckets: dict[str, dict[str, Decimal]] = {i: {"rev": D0, "direct": D0, "alloc": D0} for i in ids}
-    for camp_id, txn_type, nature, amt in db.execute(stmt):
+    buckets: dict[str, dict[str, Decimal]] = {
+        i: {"rev": D0, "upsell": D0, "direct": D0, "alloc": D0} for i in ids
+    }
+    for camp_id, txn_type, nature, source, amt in db.execute(stmt):
         if camp_id not in buckets:
             continue
         val = D(amt)
         if txn_type == "revenue":
-            buckets[camp_id]["rev"] += val
+            if (source or "") == "camp_upsell":
+                buckets[camp_id]["upsell"] += val
+            else:
+                buckets[camp_id]["rev"] += val
         elif txn_type == "refund":
-            buckets[camp_id]["rev"] -= val
+            if (source or "") == "camp_upsell":
+                buckets[camp_id]["upsell"] -= val
+            else:
+                buckets[camp_id]["rev"] -= val
         elif txn_type == "cogs" or (txn_type in {"expense", "reimbursement"} and nature == "direct"):
             buckets[camp_id]["direct"] += val
         elif nature == "allocated":
@@ -802,17 +815,18 @@ def camps_with_pnl(db: Session, camps: list[Camp]) -> list[dict]:
 
 
 def _camp_row(camp: Camp, b: dict[str, Decimal]) -> dict:
-    rev, direct, allocated = b["rev"], b["direct"], b["alloc"]
+    rev, upsell, direct, allocated = b["rev"], b.get("upsell", D0), b["direct"], b["alloc"]
+    total_rev = rev + upsell
     total_cost = direct + allocated
-    contribution = rev - direct
-    net = rev - total_cost
+    contribution = total_rev - direct
+    net = total_rev - total_cost
     attendees = camp.actual_attendees or 0
     inv = total_cost if total_cost > 0 else D(camp.budget)
-    margin = float(pct(net, rev) or 0)
+    margin = float(pct(net, total_rev) or 0)
     flags = []
     if net < 0:
         flags.append("negative_profit")
-    if rev > 0 and margin < 20:
+    if total_rev > 0 and margin < 20:
         flags.append("low_margin")
     if camp.budget and total_cost > D(camp.budget):
         flags.append("overspend")
@@ -820,7 +834,7 @@ def _camp_row(camp: Camp, b: dict[str, Decimal]) -> dict:
         "camp_id": camp.id,
         "name": camp.name,
         "status": camp.status,
-        "financial_status": "loss" if net < 0 else ("thin" if (rev > 0 and margin < 20) else "healthy"),
+        "financial_status": "loss" if net < 0 else ("thin" if (total_rev > 0 and margin < 20) else "healthy"),
         "city_id": camp.city_id,
         "client_id": camp.client_id,
         "channel": camp.channel,
@@ -830,6 +844,8 @@ def _camp_row(camp: Camp, b: dict[str, Decimal]) -> dict:
         "budget": money(D(camp.budget)),
         "expected_revenue": money(D(camp.expected_revenue or 0)),
         "revenue": money(rev),
+        "upsell_revenue": money(upsell),
+        "total_revenue": money(total_rev),
         "direct_cost": money(direct),
         "allocated_cost": money(allocated),
         "total_cost": money(total_cost),
@@ -839,7 +855,7 @@ def _camp_row(camp: Camp, b: dict[str, Decimal]) -> dict:
         "margin": margin,
         "roi": float(pct(net, inv) or 0) if inv else 0,
         "flags": flags,
-        "revenue_per_attendee": money(rev / attendees) if attendees else 0,
+        "revenue_per_attendee": money(total_rev / attendees) if attendees else 0,
         "cost_per_attendee": money(total_cost / attendees) if attendees else 0,
         "profit_per_attendee": money(net / attendees) if attendees else 0,
     }

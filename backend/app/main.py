@@ -95,6 +95,16 @@ def _ensure_columns_inner() -> None:
         ("transactions", "quantity", "ALTER TABLE transactions ADD COLUMN quantity NUMERIC(12, 2) DEFAULT 1"),
         ("camps", "city_ids", "ALTER TABLE camps ADD COLUMN city_ids TEXT"),
         ("camps", "end_date", "ALTER TABLE camps ADD COLUMN end_date DATE"),
+        ("organizations", "address", "ALTER TABLE organizations ADD COLUMN address TEXT"),
+        ("organizations", "phone", "ALTER TABLE organizations ADD COLUMN phone VARCHAR(40)"),
+        ("organizations", "email", "ALTER TABLE organizations ADD COLUMN email VARCHAR(200)"),
+        ("organizations", "website", "ALTER TABLE organizations ADD COLUMN website VARCHAR(200)"),
+        ("organizations", "bank_name", "ALTER TABLE organizations ADD COLUMN bank_name VARCHAR(120)"),
+        ("organizations", "bank_account", "ALTER TABLE organizations ADD COLUMN bank_account VARCHAR(40)"),
+        ("organizations", "bank_ifsc", "ALTER TABLE organizations ADD COLUMN bank_ifsc VARCHAR(20)"),
+        ("organizations", "bank_branch", "ALTER TABLE organizations ADD COLUMN bank_branch VARCHAR(120)"),
+        ("invoices", "place_of_supply", "ALTER TABLE invoices ADD COLUMN place_of_supply VARCHAR(80)"),
+        ("invoice_items", "hsn_sac", "ALTER TABLE invoice_items ADD COLUMN hsn_sac VARCHAR(20)"),
     ]
     dialect = engine.dialect.name
     with engine.begin() as conn:
@@ -298,6 +308,33 @@ def _ensure_revenue_enrichment(db) -> None:
         print(f"revenue enrichment skipped: {exc}")
 
 
+def _ensure_org_invoice_profile(db) -> None:
+    """Fill blank seller/bank fields for the demo SUPERSSHYFT org only."""
+    org = db.scalar(select(Organization).limit(1))
+    if not org:
+        return
+    label = f"{org.name or ''} {org.legal_name or ''}".lower()
+    if "supersshyft" not in label and "supershyft" not in label:
+        return
+    defaults = {
+        "address": "Mumbai, Maharashtra, 400001",
+        "phone": "+91 9876543210",
+        "email": "invoice@supersshyft.com",
+        "website": "https://supersshyft.com",
+        "bank_name": "HDFC Bank",
+        "bank_account": "50200000000000",
+        "bank_ifsc": "HDFC0000001",
+        "bank_branch": "MUMBAI MAIN",
+    }
+    changed = False
+    for key, value in defaults.items():
+        if getattr(org, key, None) in (None, ""):
+            setattr(org, key, value)
+            changed = True
+    if changed:
+        db.commit()
+
+
 @app.on_event("startup")
 def startup():
     Base.metadata.create_all(bind=engine)
@@ -308,6 +345,7 @@ def startup():
         if empty and (settings.is_dev or settings.allow_initial_seed):
             seed(db)
         _ensure_coa(db)
+        _ensure_org_invoice_profile(db)
         _ensure_demo_people(db)
         if settings.is_dev:
             _ensure_subscriptions(db)

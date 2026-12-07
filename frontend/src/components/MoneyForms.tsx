@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, apiUrl } from "../lib/api";
-import { inrExact } from "../lib/format";
+import { amountInWordsInr, formatInvoiceDate, inrExact } from "../lib/format";
 import {
   CreatableSelect,
   Field,
@@ -14,10 +14,36 @@ import {
   useLookups,
 } from "./FormKit";
 
+const STATE_GST: Record<string, string> = {
+  delhi: "07",
+  maharashtra: "27",
+  karnataka: "29",
+  telangana: "36",
+  "uttar pradesh": "09",
+  gujarat: "24",
+  "tamil nadu": "33",
+  "west bengal": "19",
+  haryana: "06",
+  rajasthan: "08",
+  "madhya pradesh": "23",
+  "andhra pradesh": "37",
+  punjab: "03",
+  kerala: "32",
+  bihar: "10",
+  odisha: "21",
+  assam: "18",
+  chhattisgarh: "22",
+  jharkhand: "20",
+  uttarakhand: "05",
+  goa: "30",
+  "himachal pradesh": "02",
+};
+
 type InvoiceLine = {
   id: string;
   description: string;
   package_id?: string | null;
+  hsn_sac: string;
   quantity: string;
   rate: string;
   gst_rate: string;
@@ -28,11 +54,22 @@ function newInvoiceLine(partial?: Partial<InvoiceLine>): InvoiceLine {
     id: `line-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
     description: "Health camp packages",
     package_id: null,
+    hsn_sac: "9993",
     quantity: "1",
     rate: "",
     gst_rate: "18",
     ...partial,
   };
+}
+
+function placeOfSupplyLabel(cityId: string | null | undefined, cities: { id: string; name: string; state?: string | null }[] | undefined): string {
+  if (!cityId || !cities?.length) return "—";
+  const city = cities.find((c) => c.id === cityId);
+  if (!city) return "—";
+  const state = (city.state || "").trim();
+  if (!state) return city.name.toUpperCase();
+  const code = STATE_GST[state.toLowerCase()];
+  return code ? `${code}-${state.toUpperCase()}` : state.toUpperCase();
 }
 
 export type ExpenseSeed = {
@@ -332,6 +369,7 @@ const B2C_SOURCES = [
   ["website", "Website"],
   ["direct_contact", "Direct contact"],
   ["b2b_upsell", "B2B upsell"],
+  ["camp_upsell", "Camp upsell"],
 ] as const;
 
 const PAYMENT_STATUS = [
@@ -368,10 +406,13 @@ function normalizeChannelKey(raw: string): string {
 export function RevenueForm({
   campId,
   cityId: cityIdProp,
+  mode,
   onDone,
 }: {
   campId?: string;
   cityId?: string;
+  /** Open as B2C camp upsell (family bookings at a camp). */
+  mode?: "upsell" | null;
   onDone?: () => void;
 }) {
   const qc = useQueryClient();
@@ -389,16 +430,18 @@ export function RevenueForm({
     () => mergeCreatableOptions(B2C_SOURCES, null),
     [],
   );
+  const isUpsellMode = mode === "upsell";
 
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [channel, setChannel] = useState(campId ? "camp" : "b2b");
+  const [channel, setChannel] = useState(isUpsellMode ? "b2c" : campId ? "camp" : "b2b");
   const [client, setClient] = useState("");
   const [camp, setCamp] = useState(campId || "");
   const [cityId, setCityId] = useState(cityIdProp || "");
   const [person, setPerson] = useState("");
-  const [source, setSource] = useState("app");
+  const [source, setSource] = useState(isUpsellMode ? "camp_upsell" : "app");
+  const [soldBy, setSoldBy] = useState("");
   const [clinician, setClinician] = useState("");
-  const [paymentStatus, setPaymentStatus] = useState(campId ? "unpaid" : "paid");
+  const [paymentStatus, setPaymentStatus] = useState(isUpsellMode ? "paid" : campId ? "unpaid" : "paid");
   const [notes, setNotes] = useState("");
   const [amount, setAmount] = useState("");
   const [lines, setLines] = useState<RevPkgLine[]>([newRevPkgLine()]);
@@ -407,18 +450,35 @@ export function RevenueForm({
     if (cityIdProp) setCityId(cityIdProp);
   }, [cityIdProp]);
 
-  const channelKey = campId ? "b2b" : normalizeChannelKey(channel);
+  useEffect(() => {
+    if (!isUpsellMode) return;
+    setChannel("b2c");
+    setSource("camp_upsell");
+    if (campId) setCamp(campId);
+  }, [isUpsellMode, campId]);
+
+  const channelKey = isUpsellMode
+    ? "b2c"
+    : campId
+      ? "b2b"
+      : normalizeChannelKey(channel);
+  const isCampUpsell = isUpsellMode || (channelKey === "b2c" && source === "camp_upsell");
   const usesPackages = channelKey === "b2b" || channelKey === "b2c" || Boolean(campId);
   const isConsultation = channelKey === "consultation";
   const isOther = !usesPackages && !isConsultation;
+  const linkedCampId = campId || camp || "";
 
   useEffect(() => {
+    if (isCampUpsell) {
+      setPaymentStatus("paid");
+      return;
+    }
     if (campId) {
       setPaymentStatus("unpaid");
       return;
     }
     setPaymentStatus(channelKey === "b2b" ? "unpaid" : "paid");
-  }, [channelKey, campId]);
+  }, [channelKey, campId, isCampUpsell]);
 
   const lineTotals = useMemo(() => {
     return lines.map((line) => {
@@ -468,6 +528,11 @@ export function RevenueForm({
     if (usesPackages) {
       const valid = lineTotals.filter((l) => l.package_id && l.qty > 0 && l.amount > 0);
       if (!valid.length) return false;
+      if (isCampUpsell) {
+        if (!linkedCampId) return false;
+        if (!person.trim()) return false;
+        return true;
+      }
       if (channelKey === "b2b" && !campId && !client) return false;
       if (channelKey === "b2c" && !person.trim() && !client) return false;
       return true;
@@ -475,11 +540,24 @@ export function RevenueForm({
     if (!(Number(amount) > 0)) return false;
     if (isConsultation && !person.trim() && !clinician) return false;
     return true;
-  }, [date, usesPackages, lineTotals, channelKey, campId, client, person, amount, isConsultation, clinician]);
+  }, [
+    date,
+    usesPackages,
+    lineTotals,
+    channelKey,
+    campId,
+    client,
+    person,
+    amount,
+    isConsultation,
+    clinician,
+    isCampUpsell,
+    linkedCampId,
+  ]);
 
   const mut = useMutation({
     mutationFn: async () => {
-      const ch = campId ? "camp" : channel;
+      const ch = isCampUpsell ? "b2c" : campId ? "camp" : channel;
       const personName = person.trim();
       const matchedCustomer = (lu?.customers || []).find(
         (c) => c.id === person || c.name.toLowerCase() === personName.toLowerCase(),
@@ -487,13 +565,18 @@ export function RevenueForm({
       const payload: Record<string, unknown> = {
         txn_date: date,
         channel: ch,
-        camp_id: campId || camp || null,
+        camp_id: linkedCampId || null,
         city_id: cityId || cityIdProp || null,
-        client_id: client || null,
+        client_id: isCampUpsell ? null : client || null,
         customer_id: matchedCustomer?.id || null,
         customer_name: matchedCustomer ? null : personName || null,
         clinician_id: clinician || null,
-        source: channelKey === "b2c" || isConsultation ? source || null : null,
+        employee_id: isCampUpsell ? soldBy || null : null,
+        source: isCampUpsell
+          ? "camp_upsell"
+          : channelKey === "b2c" || isConsultation
+            ? source || null
+            : null,
         payment_status: paymentStatus,
         payment_method: paymentStatus === "paid" ? "upi" : null,
         description: notes.trim() || null,
@@ -543,7 +626,7 @@ export function RevenueForm({
 
   return (
     <PanelForm
-      title="Record revenue"
+      title={isCampUpsell ? "Record camp upsell" : "Record revenue"}
       submit="Post to ledger"
       busy={mut.isPending}
       fieldsClassName="grid gap-3 md:grid-cols-2 lg:grid-cols-3"
@@ -556,7 +639,11 @@ export function RevenueForm({
       <Field label="Date">
         <input className={inputClass} type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
       </Field>
-      {campId ? null : (
+      {campId && !isCampUpsell ? null : isUpsellMode ? (
+        <Field label="Channel">
+          <input className={inputClass} value="B2C · Camp upsell" disabled />
+        </Field>
+      ) : (
         <Field label="Channel">
           <CreatableSelect
             value={channel}
@@ -577,7 +664,7 @@ export function RevenueForm({
           required
         />
       </Field>
-      {campId || camp ? (
+      {isCampUpsell || campId || camp ? (
         <Field label="City">
           <CreatableSelect
             value={cityId}
@@ -590,7 +677,7 @@ export function RevenueForm({
         </Field>
       ) : null}
 
-      {channelKey === "b2b" && !campId ? (
+      {channelKey === "b2b" && !campId && !isCampUpsell ? (
         <>
           <Field label="Client *">
             <CreatableSelect
@@ -616,15 +703,15 @@ export function RevenueForm({
         </>
       ) : null}
 
-      {channelKey === "b2c" ? (
+      {channelKey === "b2c" || isCampUpsell ? (
         <>
-          <Field label="Customer / person *">
+          <Field label={isCampUpsell ? "Employee / person *" : "Customer / person *"}>
             <input
               className={inputClass}
               list="rev-customers"
               value={person}
               onChange={(e) => setPerson(e.target.value)}
-              placeholder="Type name…"
+              placeholder={isCampUpsell ? "Employee who booked for family…" : "Type name…"}
               required
             />
             <datalist id="rev-customers">
@@ -633,14 +720,43 @@ export function RevenueForm({
               ))}
             </datalist>
           </Field>
-          <Field label="Booked via">
-            <CreatableSelect
-              value={source}
-              onChange={setSource}
-              options={sourceOptions}
-              placeholder="App, website…"
-            />
-          </Field>
+          {isUpsellMode ? null : (
+            <Field label="Booked via">
+              <CreatableSelect
+                value={source}
+                onChange={setSource}
+                options={sourceOptions}
+                placeholder="App, website…"
+              />
+            </Field>
+          )}
+          {isCampUpsell ? (
+            <>
+              {campId ? null : (
+                <Field label="Camp *">
+                  <CreatableSelect
+                    value={camp}
+                    onChange={setCamp}
+                    options={toOptions(lu?.camps)}
+                    emptyOption="Select camp"
+                    allowCreate={false}
+                    placeholder="Type camp…"
+                    required
+                  />
+                </Field>
+              )}
+              <Field label="Sold by">
+                <CreatableSelect
+                  value={soldBy}
+                  onChange={setSoldBy}
+                  options={toOptions(lu?.employees)}
+                  emptyOption="Select team member"
+                  allowCreate={false}
+                  placeholder="Who closed the upsell…"
+                />
+              </Field>
+            </>
+          ) : null}
         </>
       ) : null}
 
@@ -716,7 +832,9 @@ export function RevenueForm({
             <div>
               <div className="text-[12px] font-medium text-muted-foreground">Packages booked</div>
               <p className="mt-0.5 text-xs text-muted-foreground">
-                Add one or more packages for this {campId ? "camp" : channelKey === "b2c" ? "customer" : "client"} — qty is packages booked
+                {isCampUpsell
+                  ? "Qty is family members / people tested (e.g. 3 for spouse + 2 kids)"
+                  : `Add one or more packages for this ${campId ? "camp" : channelKey === "b2c" ? "customer" : "client"} — qty is packages booked`}
               </p>
             </div>
             <button
@@ -736,7 +854,7 @@ export function RevenueForm({
                     Package
                   </th>
                   <th className="w-28 px-3 py-2 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
-                    Qty booked
+                    {isCampUpsell ? "People" : "Qty booked"}
                   </th>
                   <th className="w-32 px-3 py-2 text-right text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                     Rate (₹)
@@ -859,9 +977,12 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
   const [addItemOpen, setAddItemOpen] = useState(false);
   const [sendAfter, setSendAfter] = useState<{ id: string; number?: string; client?: string; total?: number } | null>(null);
 
-  const clientName = lu?.clients.find((c) => c.id === client)?.name || "Client";
+  const selectedClient = lu?.clients.find((c) => c.id === client);
+  const clientName = selectedClient?.name || "Client";
   const campName = lu?.camps.find((c) => c.id === camp)?.name;
   const packages = lu?.packages || [];
+  const org = lu?.org;
+  const supplyPlace = placeOfSupplyLabel(selectedClient?.city_id, lu?.cities);
 
   const computed = useMemo(() => {
     let subtotal = 0;
@@ -896,12 +1017,18 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
         body: JSON.stringify({
           client_id: client,
           camp_id: camp || null,
+          city_id: selectedClient?.city_id || null,
+          billing_address: selectedClient?.billing_address || null,
+          gstin: selectedClient?.gstin || null,
+          place_of_supply: supplyPlace !== "—" ? supplyPlace : null,
           invoice_date: date,
           due_date: due,
           notes: reference || null,
+          payment_terms: "Within 15 working days from date of receipt of this invoice.",
           items: computed.rows.map((r) => ({
             description: r.description.trim(),
             package_id: r.package_id || null,
+            hsn_sac: (r.hsn_sac || "9993").trim(),
             quantity: r.qty,
             rate: r.rate,
             gst_rate: r.gst,
@@ -1087,10 +1214,11 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
           </div>
 
           <div className="overflow-x-auto rounded-xl border border-border bg-card">
-            <table className="w-full min-w-[720px] text-left text-sm">
+            <table className="w-full min-w-[820px] text-left text-sm">
               <thead>
                 <tr className="border-b border-border bg-surface-soft/80 text-[11px] font-semibold uppercase tracking-[0.06em] text-muted-foreground">
                   <th className="px-3 py-2.5">Item</th>
+                  <th className="w-24 px-3 py-2.5">HSN/SAC</th>
                   <th className="w-24 px-3 py-2.5 text-right">Qty</th>
                   <th className="w-32 px-3 py-2.5 text-right">Rate (₹)</th>
                   <th className="w-24 px-3 py-2.5 text-right">GST %</th>
@@ -1108,6 +1236,14 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
                         onChange={(e) => updateLine(row.id, { description: e.target.value, package_id: null })}
                         placeholder="Description"
                         required
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <input
+                        className={inputClass}
+                        value={row.hsn_sac}
+                        onChange={(e) => updateLine(row.id, { hsn_sac: e.target.value })}
+                        placeholder="9993"
                       />
                     </td>
                     <td className="px-3 py-2">
@@ -1208,16 +1344,23 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
 
       {previewOpen ? (
         <InvoicePreviewModal
+          org={org}
           clientName={clientName}
+          clientGstin={selectedClient?.gstin}
+          billingAddress={selectedClient?.billing_address}
           campName={campName}
           date={date}
           due={due}
           reference={reference}
+          placeOfSupply={supplyPlace}
           rows={computed.rows.map((r) => ({
             description: r.description,
+            hsn_sac: r.hsn_sac || "9993",
             qty: r.qty,
             rate: r.rate,
+            gst: r.gst,
             amount: r.amount,
+            lineTax: r.lineTax,
           }))}
           subtotal={computed.subtotal}
           tax={computed.tax}
@@ -1310,6 +1453,7 @@ function QuickAddItemModal({
   onAdd: (item: Partial<InvoiceLine>) => void;
 }) {
   const [description, setDescription] = useState("");
+  const [hsn, setHsn] = useState("9993");
   const [quantity, setQuantity] = useState("1");
   const [rate, setRate] = useState("");
   const [gst, setGst] = useState("18");
@@ -1328,7 +1472,10 @@ function QuickAddItemModal({
           <Field label="Item name *">
             <input className={inputClass} value={description} onChange={(e) => setDescription(e.target.value)} placeholder="e.g. Health camp package" />
           </Field>
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            <Field label="HSN/SAC">
+              <input className={inputClass} value={hsn} onChange={(e) => setHsn(e.target.value)} placeholder="9993" />
+            </Field>
             <Field label="Qty">
               <input className={inputClass} type="number" min="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} />
             </Field>
@@ -1349,6 +1496,7 @@ function QuickAddItemModal({
             onClick={() =>
               onAdd({
                 description: description.trim(),
+                hsn_sac: hsn.trim() || "9993",
                 quantity,
                 rate,
                 gst_rate: gst,
@@ -1366,38 +1514,78 @@ function QuickAddItemModal({
 }
 
 function InvoicePreviewModal({
+  org,
   clientName,
+  clientGstin,
+  billingAddress,
   campName,
   date,
   due,
   reference,
+  placeOfSupply,
   rows,
   subtotal,
   tax,
   total,
   onClose,
 }: {
+  org?: {
+    name?: string;
+    legal_name?: string | null;
+    gstin?: string | null;
+    address?: string | null;
+    phone?: string | null;
+    email?: string | null;
+    website?: string | null;
+    bank_name?: string | null;
+    bank_account?: string | null;
+    bank_ifsc?: string | null;
+    bank_branch?: string | null;
+  } | null;
   clientName: string;
+  clientGstin?: string | null;
+  billingAddress?: string | null;
   campName?: string;
   date: string;
   due: string;
   reference?: string;
-  rows: { description: string; qty: number; rate: number; amount: number }[];
+  placeOfSupply?: string;
+  rows: {
+    description: string;
+    hsn_sac: string;
+    qty: number;
+    rate: number;
+    gst: number;
+    amount: number;
+    lineTax: number;
+  }[];
   subtotal: number;
   tax: number;
   total: number;
   onClose: () => void;
 }) {
+  const legal = (org?.legal_name || org?.name || "Organization").toUpperCase();
+  const gstRate = rows[0]?.gst ?? 18;
+  const totalQty = rows.reduce((s, r) => s + (r.qty || 0), 0);
+  const hsnGroups = new Map<string, { taxable: number; tax: number; rate: number }>();
+  for (const r of rows) {
+    const key = `${r.hsn_sac}|${r.gst}`;
+    const cur = hsnGroups.get(key) || { taxable: 0, tax: 0, rate: r.gst };
+    cur.taxable += r.amount;
+    cur.tax += r.lineTax;
+    hsnGroups.set(key, cur);
+  }
+
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
       <div
-        className="max-h-[90vh] w-full max-w-2xl overflow-auto rounded-2xl bg-white shadow-xl"
+        className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-2xl bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between border-b border-border px-4 py-3">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-white px-4 py-3">
           <div>
             <div className="text-sm font-semibold">Invoice preview</div>
-            <div className="text-xs text-muted-foreground">How this will look as a PDF / print</div>
+            <div className="text-xs text-muted-foreground">Matches the tax invoice PDF layout</div>
           </div>
           <div className="flex gap-2">
             <button type="button" className="btn-secondary" onClick={() => window.print()}>Print view</button>
@@ -1405,49 +1593,116 @@ function InvoicePreviewModal({
           </div>
         </div>
         <div className="bg-[#F4F6F6] p-4 md:p-6">
-          <div className="mx-auto max-w-[640px] overflow-hidden rounded-lg bg-white shadow-sm">
-            <div className="flex items-center justify-between bg-[#063533] px-6 py-4 text-white">
-              <div className="text-sm font-bold tracking-wide">SUPERFINANCE</div>
-              <div className="text-xs uppercase tracking-wider">Tax invoice</div>
+          <div className="mx-auto max-w-[720px] bg-white px-6 py-6 text-[13px] text-[#111] shadow-sm print:shadow-none">
+            <div className="mb-5 text-center text-lg font-bold tracking-wide">TAX INVOICE</div>
+
+            <div className="mb-4 space-y-0.5 text-[12px] text-[#555]">
+              <div className="text-[13px] font-bold uppercase text-[#111]">{legal}</div>
+              {org?.gstin ? <div>GSTIN {org.gstin}</div> : null}
+              {org?.address ? org.address.split("\n").map((line, i) => <div key={i}>{line}</div>) : null}
+              {org?.phone ? <div>Mobile {org.phone}</div> : null}
+              {org?.email ? <div>Email {org.email}</div> : null}
+              {org?.website ? <div>Website {org.website}</div> : null}
             </div>
-            <div className="space-y-5 px-6 py-5 text-sm">
-              <div className="flex flex-wrap justify-between gap-4">
-                <div>
-                  <div className="text-xs text-muted-foreground">Bill to</div>
-                  <div className="font-semibold text-[#063533]">{clientName}</div>
-                  {campName ? <div className="text-xs text-muted-foreground">Camp · {campName}</div> : null}
-                  {reference ? <div className="text-xs text-muted-foreground">Ref · {reference}</div> : null}
-                </div>
-                <div className="text-right text-xs text-muted-foreground">
-                  <div>Draft preview</div>
-                  <div>Date {date}</div>
-                  <div>Due {due}</div>
-                </div>
+
+            <div className="mb-4 grid gap-4 border-y border-[#ccc] py-4 sm:grid-cols-2">
+              <div className="space-y-0.5">
+                <div className="font-semibold text-[#111]">Bill To:</div>
+                <div className="font-semibold">{clientName}</div>
+                {clientGstin ? <div className="text-[#555]">GSTIN {clientGstin}</div> : null}
+                {billingAddress
+                  ? billingAddress.split("\n").map((line, i) => <div key={i} className="text-[#555]">{line}</div>)
+                  : null}
+                {campName ? <div className="text-[#555]">Camp · {campName}</div> : null}
+                {reference ? <div className="text-[#555]">Ref · {reference}</div> : null}
               </div>
-              <div className="border-t border-[#E4E7E7] pt-3">
-                <div className="mb-2 grid grid-cols-12 gap-2 text-[11px] font-semibold uppercase tracking-wide text-[#063533]">
-                  <div className="col-span-6">Description</div>
-                  <div className="col-span-2 text-right">Qty</div>
-                  <div className="col-span-2 text-right">Rate</div>
-                  <div className="col-span-2 text-right">Amount</div>
-                </div>
-                {rows.map((r, i) => (
-                  <div key={i} className="grid grid-cols-12 gap-2 border-t border-[#E4E7E7] py-2 text-sm">
-                    <div className="col-span-6">{r.description || "—"}</div>
-                    <div className="col-span-2 text-right tabular-nums">{r.qty || 0}</div>
-                    <div className="col-span-2 text-right tabular-nums">{inrExact(r.rate)}</div>
-                    <div className="col-span-2 text-right tabular-nums">{inrExact(r.amount)}</div>
+              <div className="space-y-1 text-[12px] sm:text-right">
+                <div className="flex justify-between gap-4 sm:justify-end"><span className="text-[#555]">Invoice #:</span><span className="font-semibold">Draft</span></div>
+                <div className="flex justify-between gap-4 sm:justify-end"><span className="text-[#555]">Invoice Date:</span><span className="font-semibold">{formatInvoiceDate(date)}</span></div>
+                <div className="flex justify-between gap-4 sm:justify-end"><span className="text-[#555]">Due Date:</span><span className="font-semibold">{formatInvoiceDate(due)}</span></div>
+                <div className="flex justify-between gap-4 sm:justify-end"><span className="text-[#555]">Place of Supply:</span><span className="font-semibold">{placeOfSupply || "—"}</span></div>
+              </div>
+            </div>
+
+            <div className="mb-3 overflow-hidden rounded border border-[#ddd]">
+              <div className="grid grid-cols-12 gap-2 bg-[#f5f5f5] px-3 py-2 text-[11px] font-semibold uppercase tracking-wide">
+                <div className="col-span-1">#</div>
+                <div className="col-span-6">Item</div>
+                <div className="col-span-2">HSN/SAC</div>
+                <div className="col-span-3 text-right">Amount</div>
+              </div>
+              {rows.map((r, i) => (
+                <div key={i} className="grid grid-cols-12 gap-2 border-t border-[#eee] px-3 py-2">
+                  <div className="col-span-1">{i + 1}</div>
+                  <div className="col-span-6">
+                    <div>{r.description || "—"}</div>
+                    <div className="text-[11px] text-[#666]">Qty: {r.qty || 0} × {inrExact(r.rate).replace("₹", "")}</div>
                   </div>
-                ))}
-              </div>
-              <div className="ml-auto w-full max-w-[220px] space-y-1 text-sm">
-                <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span className="tabular-nums">{inrExact(subtotal)}</span></div>
-                <div className="flex justify-between"><span className="text-muted-foreground">GST</span><span className="tabular-nums">{inrExact(tax)}</span></div>
-                <div className="flex justify-between border-t border-[#E4E7E7] pt-2 font-semibold text-[#063533]">
-                  <span>Total</span><span className="tabular-nums">{inrExact(total)}</span>
+                  <div className="col-span-2">{r.hsn_sac || "9993"}</div>
+                  <div className="col-span-3 text-right tabular-nums">{inrExact(r.amount).replace("₹", "")}</div>
                 </div>
+              ))}
+            </div>
+
+            <div className="mb-4 ml-auto w-full max-w-[260px] space-y-1">
+              <div className="flex justify-between"><span className="text-[#555]">Taxable Amount</span><span className="tabular-nums">{inrExact(subtotal)}</span></div>
+              <div className="flex justify-between"><span className="text-[#555]">IGST {gstRate.toFixed(1)}%</span><span className="tabular-nums">{inrExact(tax)}</span></div>
+              <div className="flex justify-between border-t border-[#ccc] pt-2 text-[15px] font-bold">
+                <span>Total</span><span className="tabular-nums">{inrExact(total)}</span>
               </div>
-              <p className="text-[11px] text-muted-foreground">Payment terms: Net 30 · This is a preview only; save draft to create the invoice.</p>
+            </div>
+
+            <div className="mb-3 space-y-1 text-[12px] text-[#555]">
+              <div>Total Items / Qty : {rows.length} / {totalQty}</div>
+              <div>Total amount (in words): {amountInWordsInr(total)}</div>
+            </div>
+            <div className="mb-4 text-[14px] font-bold">Amount Payable: {inrExact(total)}</div>
+
+            <div className="mb-4 overflow-hidden rounded border border-[#ddd] text-[11px]">
+              <div className="grid grid-cols-12 gap-2 bg-[#f5f5f5] px-3 py-2 font-semibold uppercase">
+                <div className="col-span-2">HSN/SAC</div>
+                <div className="col-span-3">Taxable Value</div>
+                <div className="col-span-3">Integrated Tax</div>
+                <div className="col-span-2">Amount</div>
+                <div className="col-span-2 text-right">Total Tax</div>
+              </div>
+              {[...hsnGroups.entries()].map(([key, g]) => (
+                <div key={key} className="grid grid-cols-12 gap-2 border-t border-[#eee] px-3 py-1.5">
+                  <div className="col-span-2">{key.split("|")[0]}</div>
+                  <div className="col-span-3 tabular-nums">{g.taxable.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</div>
+                  <div className="col-span-3">{g.rate}%</div>
+                  <div className="col-span-2 tabular-nums">{g.tax.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</div>
+                  <div className="col-span-2 text-right tabular-nums">{g.tax.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</div>
+                </div>
+              ))}
+              <div className="grid grid-cols-12 gap-2 border-t border-[#ddd] px-3 py-1.5 font-semibold">
+                <div className="col-span-2">TOTAL</div>
+                <div className="col-span-3 tabular-nums">{subtotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</div>
+                <div className="col-span-3" />
+                <div className="col-span-2 tabular-nums">{tax.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</div>
+                <div className="col-span-2 text-right tabular-nums">{tax.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</div>
+              </div>
+            </div>
+
+            <div className="mb-4 grid gap-6 sm:grid-cols-2">
+              <div className="space-y-0.5 text-[12px]">
+                <div className="font-semibold">Bank Details:</div>
+                {org?.bank_name ? <div className="text-[#555]">Bank: {org.bank_name}</div> : null}
+                {org?.bank_account ? <div className="text-[#555]">Account #: {org.bank_account}</div> : null}
+                {org?.bank_ifsc ? <div className="text-[#555]">IFSC Code: {org.bank_ifsc}</div> : null}
+                {org?.bank_branch ? <div className="text-[#555]">Branch: {org.bank_branch}</div> : null}
+                {!org?.bank_name && !org?.bank_account ? <div className="text-[#555]">—</div> : null}
+              </div>
+              <div className="text-right text-[12px]">
+                <div className="font-semibold">For {legal}</div>
+                <div className="mt-10 text-[#555]">Authorized Signatory</div>
+              </div>
+            </div>
+
+            <div className="border-t border-[#ccc] pt-3 text-[12px]">
+              <div className="mb-1 font-semibold">Terms and Conditions:</div>
+              <div className="text-[#555]">Within 15 working days from date of receipt of this invoice.</div>
+              <div className="mt-4 text-center text-[10px] text-[#777]">Page 1 / 1 · This is a digitally signed document. · Draft preview</div>
             </div>
           </div>
         </div>
