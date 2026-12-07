@@ -164,8 +164,10 @@ function rowQuantity(r: RevRow): number {
 
 export function Revenue() {
   const { filters } = useFilters();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [open, setOpen] = useState(false);
+  const [deepCampId, setDeepCampId] = useState<string | undefined>(undefined);
+  const [deepCityId, setDeepCityId] = useState<string | undefined>(undefined);
   const [bucket, setBucket] = useState("all");
   const [grain, setGrain] = useState("month");
   const breakdownRef = useRef<HTMLElement | null>(null);
@@ -185,6 +187,21 @@ export function Revenue() {
       selectBucket(id);
     }
   }, [searchParams]);
+
+  useEffect(() => {
+    const openParam = (searchParams.get("open") || "").toLowerCase();
+    const camp = searchParams.get("camp") || "";
+    const city = searchParams.get("city") || "";
+    if (openParam !== "1" && openParam !== "true" && openParam !== "revenue") return;
+    setOpen(true);
+    setDeepCampId(camp || undefined);
+    setDeepCityId(city || undefined);
+    const next = new URLSearchParams(searchParams);
+    next.delete("open");
+    next.delete("camp");
+    next.delete("city");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
 
   const { data: rev } = useQuery({
     queryKey: ["revenue"],
@@ -276,14 +293,35 @@ export function Revenue() {
         title="Revenue"
         subtitle="B2B, B2C and other income — posted by channel so you can see where money comes from."
         actions={
-          <button className={open ? "btn-primary" : "btn-secondary"} onClick={() => setOpen((v) => !v)}>
+          <button
+            className={open ? "btn-primary" : "btn-secondary"}
+            onClick={() => {
+              if (open) {
+                setDeepCampId(undefined);
+                setDeepCityId(undefined);
+                setOpen(false);
+              } else {
+                setDeepCampId(undefined);
+                setDeepCityId(undefined);
+                setOpen(true);
+              }
+            }}
+          >
             Record revenue
           </button>
         }
       />
       {open ? (
         <div className="mt-3">
-          <RevenueForm onDone={() => setOpen(false)} />
+          <RevenueForm
+            campId={deepCampId}
+            cityId={deepCityId}
+            onDone={() => {
+              setDeepCampId(undefined);
+              setDeepCityId(undefined);
+              setOpen(false);
+            }}
+          />
         </div>
       ) : null}
 

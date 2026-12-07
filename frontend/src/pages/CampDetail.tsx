@@ -1,56 +1,93 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowLeft } from "lucide-react";
-import { useRef, useState } from "react";
+import { ArrowLeft, ExternalLink } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { api } from "../lib/api";
 import { inr } from "../lib/format";
 import { PageHeader } from "../components/AppShell";
-import { MoneyBars } from "../components/Charts";
+import { MoneyBars, MoneyPie } from "../components/Charts";
 import { DataTable } from "../components/DataTable";
 import { KpiCard } from "../components/KpiCard";
-import { CampTravellerForm, ExpenseForm, RevenueForm } from "../components/MoneyForms";
+import { CampTravellerForm } from "../components/MoneyForms";
 import { Chips, Pill, Section, labelizeOption } from "../components/FormKit";
 
-const COST_LABELS: Record<string, string> = {
-  metsights: "Metsights / Bio-AI engine",
-  // Older camp creates posted Metsights under phlebotomist / lab before the rename
-  phlebotomist: "Metsights / Bio-AI engine",
-  lab: "Diagnostic labs",
-  lab_partners: "Diagnostic labs",
-  diagnostic: "Diagnostic labs",
-  doctors: "Experts",
-  nutritionists: "Experts",
-  staffing: "Employees / staff",
-  miscellaneous: "Other",
-  misc: "Other",
-};
+type MoneyOutBarKey =
+  | "reimbursements"
+  | "goodie_bags"
+  | "marketing_materials"
+  | "logistics"
+  | "travel"
+  | "food"
+  | "stay"
+  | "diagnostic_labs"
+  | "metsights"
+  | "experts"
+  | "staff"
+  | "venue"
+  | "medical"
+  | "other";
 
-function costLabel(key: string) {
-  const slug = (key || "").toLowerCase();
-  return COST_LABELS[slug] || labelizeOption(key || "Other");
+const MONEY_OUT_BARS: { key: MoneyOutBarKey; label: string }[] = [
+  { key: "reimbursements", label: "Reimbursements" },
+  { key: "goodie_bags", label: "Goodie bags" },
+  { key: "marketing_materials", label: "Marketing materials" },
+  { key: "logistics", label: "Logistics" },
+  { key: "travel", label: "Travel" },
+  { key: "food", label: "Food" },
+  { key: "stay", label: "Stay" },
+  { key: "diagnostic_labs", label: "Diagnostic labs" },
+  { key: "metsights", label: "Metsights / Bio-AI engine" },
+  { key: "experts", label: "Experts" },
+  { key: "staff", label: "Employees / staff" },
+  { key: "venue", label: "Venue" },
+  { key: "medical", label: "Medical" },
+  { key: "other", label: "Other costs" },
+];
+
+const DIAGNOSTIC_LABS_CATS = new Set(["lab_partners", "lab", "diagnostic", "phlebotomist"]);
+const EXPERTS_CATS = new Set(["doctors", "nutritionists"]);
+const STAFF_CATS = new Set(["staffing", "salaries"]);
+
+function txnToMoneyOutBarKey(txn: { type: string; category?: string }): MoneyOutBarKey {
+  const t = String(txn.type || "").toLowerCase();
+  const c = String(txn.category || "").toLowerCase();
+  if (t === "reimbursement") return "reimbursements";
+  if (DIAGNOSTIC_LABS_CATS.has(c)) return "diagnostic_labs";
+  if (c === "metsights" || c === "phlebotomist") return "metsights";
+  if (EXPERTS_CATS.has(c)) return "experts";
+  if (STAFF_CATS.has(c)) return "staff";
+  if (c === "marketing_materials") return "marketing_materials";
+  if (c === "goodie_bags") return "goodie_bags";
+  if (c === "logistics") return "logistics";
+  if (c === "travel") return "travel";
+  if (c === "food") return "food";
+  if (c === "stay") return "stay";
+  if (c === "venue") return "venue";
+  if (c === "medical") return "medical";
+  if (c === "miscellaneous" || c === "misc" || c === "other") return "other";
+  return "other";
 }
 
-/** Aggregate spend by display label so duplicate keys (e.g. lab + lab_partners) become one bar. */
-function buildCostChart(
-  costMix: { key: string; amount: number }[] | undefined,
-  moneyOut: { category?: string; amount?: number }[],
-) {
-  const buckets: Record<string, number> = {};
-  if (costMix?.length) {
-    for (const row of costMix) {
-      const label = costLabel(row.key);
-      buckets[label] = (buckets[label] || 0) + Number(row.amount || 0);
-    }
-  } else {
-    for (const t of moneyOut) {
-      const label = costLabel(String(t.category || "other"));
-      buckets[label] = (buckets[label] || 0) + Number(t.amount || 0);
-    }
+function expertTypeFromCategory(category: string) {
+  const c = category.toLowerCase();
+  if (c === "doctors") return "Doctor";
+  if (c === "nutritionists") return "Nutritionist";
+  return "Expert";
+}
+
+function extractExpertName(description?: string | null) {
+  if (!description) return null;
+  const parts = String(description)
+    .split("·")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  if (!parts.length) return null;
+  const joined = String(description).toLowerCase();
+  if (joined.includes("payout") || joined.includes("consult")) {
+    if (parts.length >= 3) return parts[1] || null;
+    if (parts.length >= 2) return parts[1] || null;
   }
-  return Object.entries(buckets)
-    .map(([label, amount]) => ({ label, amount }))
-    .filter((r) => r.amount > 0)
-    .sort((a, b) => b.amount - a.amount);
+  return null;
 }
 
 type Claim = {
@@ -77,12 +114,23 @@ type Traveller = {
   status: string;
 };
 
+type CampTxn = {
+  id: string;
+  date: string;
+  type: string;
+  category: string;
+  description: string;
+  amount: number;
+  city_id?: string | null;
+};
+
 type Detail = {
   name: string;
   camp_number: string;
   client: string | null;
   city: string | null;
   cities?: string[];
+  city_id?: string | null;
   city_ids?: string[];
   location: string | null;
   date: string;
@@ -102,9 +150,9 @@ type Detail = {
   monthly_claims: Claim[];
   camp_reimb_total: number;
   monthly_reimb_total: number;
-  transactions: { id: string; date: string; type: string; category: string; description: string; amount: number }[];
-  money_in?: { id: string; date: string; type: string; category: string; description: string; amount: number }[];
-  money_out?: { id: string; date: string; type: string; category: string; description: string; amount: number }[];
+  transactions: CampTxn[];
+  money_in?: CampTxn[];
+  money_out?: CampTxn[];
   cost_mix?: { key: string; amount: number }[];
   analysis?: string[];
   invoice_amount?: number;
@@ -131,23 +179,174 @@ function ClaimPay({ id, status }: { id: string; status: string }) {
   );
 }
 
+function resolveTxnCityId(txn: { city_id?: string | null }, primaryCityId: string | null) {
+  return txn.city_id || primaryCityId || null;
+}
+
 export function CampDetail() {
   const { id } = useParams();
   const nav = useNavigate();
   const [tab, setTab] = useState("overview");
+  const [cityTab, setCityTab] = useState("all");
   const [activeKpi, setActiveKpi] = useState<string | null>(null);
-  const [form, setForm] = useState<"none" | "expense" | "revenue" | "traveller">("none");
+  const [form, setForm] = useState<"none" | "traveller">("none");
   const [expandedTraveller, setExpandedTraveller] = useState<string | null>(null);
+  const [selectedMoneyOutBar, setSelectedMoneyOutBar] = useState<MoneyOutBarKey>(MONEY_OUT_BARS[0].key);
   const detailRef = useRef<HTMLElement | null>(null);
   const { data, isLoading, error } = useQuery({ queryKey: ["camp", id], queryFn: () => api<Detail>(`/camps/${id}`) });
-  if (isLoading) return <p className="text-sm text-muted-foreground">Loading camp…</p>;
-  if (error || !data) return <p className="text-sm text-negative">Could not load this camp.</p>;
 
-  const moneyIn = data.money_in || data.transactions.filter((t) => t.type === "revenue");
-  const moneyOut = data.money_out || data.transactions.filter((t) => t.type !== "revenue");
-  const packageRows = moneyIn;
+  const cityIds = data?.city_ids?.length ? data.city_ids : data?.city_id ? [data.city_id] : [];
+  const cityNames = data?.cities?.length
+    ? data.cities
+    : data?.city
+      ? String(data.city)
+          .split(",")
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : [];
+  const primaryCityId = cityIds[0] || data?.city_id || null;
 
-  const moneyOutChart = buildCostChart(data.cost_mix, moneyOut);
+  const cityChipOptions = useMemo(
+    () => [
+      { id: "all", label: "All cities" },
+      ...cityIds.map((cid, i) => ({ id: cid, label: cityNames[i] || cid })),
+    ],
+    [cityIds, cityNames],
+  );
+
+  const allMoneyIn = useMemo(
+    () => data?.money_in || (data?.transactions || []).filter((t) => t.type === "revenue"),
+    [data],
+  );
+  const allMoneyOut = useMemo(
+    () => data?.money_out || (data?.transactions || []).filter((t) => t.type !== "revenue"),
+    [data],
+  );
+
+  const moneyIn = useMemo(() => {
+    if (cityTab === "all") return allMoneyIn;
+    return allMoneyIn.filter((t) => resolveTxnCityId(t, primaryCityId) === cityTab);
+  }, [allMoneyIn, cityTab, primaryCityId]);
+
+  const moneyOut = useMemo(() => {
+    if (cityTab === "all") return allMoneyOut;
+    return allMoneyOut.filter((t) => resolveTxnCityId(t, primaryCityId) === cityTab);
+  }, [allMoneyOut, cityTab, primaryCityId]);
+
+  const filteredRevenue = useMemo(
+    () => moneyIn.reduce((s, t) => s + Math.abs(Number(t.amount || 0)), 0),
+    [moneyIn],
+  );
+  const filteredCost = useMemo(
+    () => moneyOut.reduce((s, t) => s + Math.abs(Number(t.amount || 0)), 0),
+    [moneyOut],
+  );
+  const filteredProfit = filteredRevenue - filteredCost;
+  const filteredRoi = filteredCost > 0 ? (filteredProfit / filteredCost) * 100 : 0;
+
+  const cityRevenuePie = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const cid of cityIds) map.set(cid, 0);
+    for (const t of allMoneyIn) {
+      const cid = resolveTxnCityId(t, primaryCityId);
+      if (!cid) continue;
+      map.set(cid, (map.get(cid) || 0) + Math.abs(Number(t.amount || 0)));
+    }
+    return cityIds
+      .map((cid, i) => ({ name: cityNames[i] || cid, value: map.get(cid) || 0 }))
+      .filter((r) => r.value > 0);
+  }, [allMoneyIn, cityIds, cityNames, primaryCityId]);
+
+  const cityExpensePie = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const cid of cityIds) map.set(cid, 0);
+    for (const t of allMoneyOut) {
+      const cid = resolveTxnCityId(t, primaryCityId);
+      if (!cid) continue;
+      map.set(cid, (map.get(cid) || 0) + Math.abs(Number(t.amount || 0)));
+    }
+    return cityIds
+      .map((cid, i) => ({ name: cityNames[i] || cid, value: map.get(cid) || 0 }))
+      .filter((r) => r.value > 0);
+  }, [allMoneyOut, cityIds, cityNames, primaryCityId]);
+
+  const moneyOutChart = useMemo(() => {
+    const buckets = Object.fromEntries(MONEY_OUT_BARS.map((b) => [b.key, 0])) as Record<MoneyOutBarKey, number>;
+    for (const t of moneyOut) {
+      const amt = Math.abs(Number(t.amount || 0));
+      const key = txnToMoneyOutBarKey({ type: String(t.type || ""), category: t.category });
+      buckets[key] = (buckets[key] || 0) + amt;
+    }
+    return MONEY_OUT_BARS.map((b) => ({ ...b, amount: buckets[b.key] || 0 }));
+  }, [moneyOut]);
+
+  useEffect(() => {
+    setCityTab("all");
+  }, [id]);
+
+  useEffect(() => {
+    const first = moneyOutChart.find((b) => b.amount > 0)?.key ?? MONEY_OUT_BARS[0].key;
+    setSelectedMoneyOutBar((prev) => (moneyOutChart.some((b) => b.key === prev && b.amount > 0) ? prev : first));
+  }, [id, cityTab, moneyOutChart]);
+
+  const moneyOutDetails = useMemo(() => {
+    if (!data) {
+      return { mode: "txns" as const, rows: [] as Record<string, unknown>[] };
+    }
+    if (selectedMoneyOutBar === "reimbursements") {
+      const claims = (data.camp_claims || []).filter((c) => (c.kind || "camp") === "camp");
+      return {
+        mode: "claims" as const,
+        rows: claims
+          .map((c) => ({
+            id: c.id,
+            date: c.date,
+            employee: c.employee,
+            category: c.category,
+            amount: c.amount,
+            status: c.status,
+            description: c.description,
+          }))
+          .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0)),
+      };
+    }
+
+    if (selectedMoneyOutBar === "experts") {
+      const txns = moneyOut.filter((t) => txnToMoneyOutBarKey({ type: String(t.type || ""), category: t.category }) === "experts");
+      const byKey = new Map<string, { expertType: string; expertName: string; count: number; amount: number }>();
+      for (const t of txns) {
+        const cat = String(t.category || "");
+        const expertType = expertTypeFromCategory(cat);
+        const expertName = extractExpertName(t.description) ?? "—";
+        const k = `${expertType}::${expertName}`;
+        const cur = byKey.get(k);
+        const amt = Math.abs(Number(t.amount || 0));
+        if (!cur) {
+          byKey.set(k, { expertType, expertName, count: 1, amount: amt });
+        } else {
+          cur.count += 1;
+          cur.amount += amt;
+        }
+      }
+      const rows = Array.from(byKey.values()).sort((a, b) => b.amount - a.amount);
+      return { mode: "experts" as const, rows };
+    }
+
+    const txns = moneyOut.filter((t) => txnToMoneyOutBarKey({ type: String(t.type || ""), category: t.category }) === selectedMoneyOutBar);
+    return {
+      mode: "txns" as const,
+      rows: txns
+        .map((t) => ({
+          id: t.id,
+          date: t.date,
+          category: t.category,
+          description: t.description,
+          amount: Math.abs(Number(t.amount || 0)),
+          txnType: t.type,
+        }))
+        .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0)),
+    };
+  }, [data, moneyOut, selectedMoneyOutBar]);
 
   const focusTab = (kpi: string, nextTab: string) => {
     setActiveKpi(kpi);
@@ -156,6 +355,31 @@ export function CampDetail() {
       detailRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   };
+
+  const goAddExpense = () => {
+    if (!id) return;
+    const params = new URLSearchParams({ open: "expense", camp: id });
+    if (cityTab !== "all") params.set("city", cityTab);
+    nav(`/expenses?${params.toString()}`);
+  };
+
+  const goAddRevenue = () => {
+    if (!id) return;
+    const params = new URLSearchParams({ open: "1", camp: id });
+    if (cityTab !== "all") params.set("city", cityTab);
+    nav(`/revenue?${params.toString()}`);
+  };
+
+  if (isLoading) return <p className="text-sm text-muted-foreground">Loading camp…</p>;
+  if (error || !data) return <p className="text-sm text-negative">Could not load this camp.</p>;
+
+  const showCityTabs = cityIds.length > 1;
+  const showCityMix = cityTab === "all" && cityIds.length > 1;
+  const kpiRevenue = cityTab === "all" ? data.revenue : filteredRevenue;
+  const kpiCost = cityTab === "all" ? data.direct_cost : filteredCost;
+  const kpiProfit = cityTab === "all" ? data.net_profit : filteredProfit;
+  const kpiRoi = cityTab === "all" ? data.roi : filteredRoi;
+  const showTeam = cityTab === "all" || cityTab === primaryCityId;
 
   return (
     <div className="min-w-0 space-y-3">
@@ -172,17 +396,13 @@ export function CampDetail() {
         subtitle={`${data.camp_number} · ${(data.cities?.length ? data.cities.join(", ") : data.city) || "—"} · ${data.end_date && data.end_date !== data.date ? `${data.date} → ${data.end_date}` : data.date} · Click a card to see where the number comes from`}
         actions={
           <>
-            <button
-              className={`h-8 text-xs ${form === "revenue" ? "btn-primary" : "btn-secondary"}`}
-              onClick={() => setForm((f) => (f === "revenue" ? "none" : "revenue"))}
-            >
-              Revenue
+            <button className="btn-secondary inline-flex h-8 items-center gap-1.5 text-xs" onClick={goAddRevenue}>
+              Add revenue
+              <ExternalLink className="size-3.5 opacity-70" />
             </button>
-            <button
-              className={`h-8 text-xs ${form === "expense" ? "btn-primary" : "btn-secondary"}`}
-              onClick={() => setForm((f) => (f === "expense" ? "none" : "expense"))}
-            >
-              Expense
+            <button className="btn-secondary inline-flex h-8 items-center gap-1.5 text-xs" onClick={goAddExpense}>
+              Add expense
+              <ExternalLink className="size-3.5 opacity-70" />
             </button>
             <button
               className={`h-8 text-xs ${form === "traveller" ? "btn-primary" : "btn-secondary"}`}
@@ -194,36 +414,45 @@ export function CampDetail() {
         }
       />
 
-      {form !== "none" && id ? (
+      {form === "traveller" && id ? (
         <div className="surface-card p-3.5">
-          {form === "expense" ? <ExpenseForm campId={id} onDone={() => setForm("none")} /> : null}
-          {form === "revenue" ? <RevenueForm campId={id} onDone={() => setForm("none")} /> : null}
-          {form === "traveller" ? <CampTravellerForm campId={id} onDone={() => setForm("none")} /> : null}
+          <CampTravellerForm campId={id} onDone={() => setForm("none")} />
         </div>
+      ) : null}
+
+      {showCityTabs ? (
+        <Chips
+          value={cityTab}
+          onChange={(next) => {
+            setCityTab(next);
+            setActiveKpi(null);
+          }}
+          options={cityChipOptions}
+        />
       ) : null}
 
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
         <KpiCard
           label="Revenue"
-          kpi={{ value: data.revenue }}
+          kpi={{ value: kpiRevenue }}
           active={activeKpi === "revenue"}
           onClick={() => focusTab("revenue", "revenue")}
         />
         <KpiCard
           label="Direct cost"
-          kpi={{ value: data.direct_cost }}
+          kpi={{ value: kpiCost }}
           active={activeKpi === "direct_cost"}
           onClick={() => focusTab("direct_cost", "expenses")}
         />
         <KpiCard
           label="Profit"
-          kpi={{ value: data.net_profit }}
+          kpi={{ value: kpiProfit }}
           active={activeKpi === "profit"}
           onClick={() => focusTab("profit", "overview")}
         />
         <KpiCard
           label="ROI"
-          kpi={{ value: data.roi }}
+          kpi={{ value: kpiRoi }}
           format="pct"
           sub="Profit ÷ investment"
           active={activeKpi === "roi"}
@@ -264,125 +493,256 @@ export function CampDetail() {
       ) : null}
 
       <section ref={detailRef} className="scroll-mt-20 space-y-3">
-      <Chips
-        value={tab}
-        onChange={(next) => {
-          setActiveKpi(null);
-          setTab(next);
-        }}
-        options={[
-          { id: "overview", label: "Overview" },
-          { id: "revenue", label: "Revenue" },
-          { id: "expenses", label: "Expenses" },
-        ]}
-      />
+        <Chips
+          value={tab}
+          onChange={(next) => {
+            setActiveKpi(null);
+            setTab(next);
+          }}
+          options={[
+            { id: "overview", label: "Overview" },
+            { id: "revenue", label: "Revenue" },
+            { id: "expenses", label: "Expenses" },
+          ]}
+        />
 
-      {tab === "overview" || tab === "revenue" ? (
-        <Section title="Money in">
-          <DataTable
-            rows={packageRows as unknown as Record<string, unknown>[]}
-            empty="No incoming money yet."
-            columns={[
-              { key: "date", label: "Date" },
-              { key: "description", label: "Description" },
-              { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
-            ]}
-          />
-        </Section>
-      ) : null}
+        {showCityMix && (tab === "overview" || tab === "revenue" || tab === "expenses") ? (
+          <div className="grid gap-3 sm:grid-cols-2">
+            {(tab === "overview" || tab === "revenue") ? (
+              <Section title="Revenue by city" hint="Share of camp revenue across cities">
+                {cityRevenuePie.length ? (
+                  <MoneyPie data={cityRevenuePie} />
+                ) : (
+                  <p className="text-sm text-muted-foreground">No city revenue yet.</p>
+                )}
+              </Section>
+            ) : null}
+            {(tab === "overview" || tab === "expenses") ? (
+              <Section title="Expense by city" hint="Share of camp spend across cities">
+                {cityExpensePie.length ? (
+                  <MoneyPie data={cityExpensePie} />
+                ) : (
+                  <p className="text-sm text-muted-foreground">No city expenses yet.</p>
+                )}
+              </Section>
+            ) : null}
+          </div>
+        ) : null}
 
-      {tab === "overview" || tab === "expenses" ? (
-        <Section title="Money out" hint="Spend by category">
-          {moneyOutChart.length ? (
-            <MoneyBars data={moneyOutChart} x="label" y="amount" height="md" showAllTicks labelsInside />
-          ) : (
-            <p className="text-sm text-muted-foreground">No camp costs yet.</p>
-          )}
-        </Section>
-      ) : null}
+        {tab === "overview" || tab === "revenue" ? (
+          <Section
+            title="Money in"
+            actions={
+              <button type="button" className="btn-secondary inline-flex h-7 items-center gap-1.5 text-xs" onClick={goAddRevenue}>
+                Add on Revenue page
+                <ExternalLink className="size-3 opacity-70" />
+              </button>
+            }
+          >
+            <DataTable
+              rows={moneyIn as unknown as Record<string, unknown>[]}
+              empty="No incoming money yet."
+              columns={[
+                { key: "date", label: "Date" },
+                { key: "description", label: "Description" },
+                { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
+              ]}
+            />
+          </Section>
+        ) : null}
 
-      {tab === "overview" ? (
-        <Section title="Team on this camp" hint="Camp reimbursements — food, travel, stay and other on-site spend" actions={<span className="num text-sm font-semibold">{inr(data.camp_reimb_total || 0, false)}</span>}>
-          {(data.travellers || []).length ? (
-            <div className="space-y-2">
-              {data.travellers.map((t) => {
-                const open = expandedTraveller === t.employee_id;
-                const claims = (data.camp_claims || []).filter(
-                  (c) => c.employee_id === t.employee_id || (!c.employee_id && c.employee === t.employee),
-                );
-                const categoryEntries = Object.entries(t.categories || {}).filter(([, amount]) => amount > 0);
-                const breakdown = categoryEntries.length
-                  ? categoryEntries.map(([cat, amount]) => `${labelizeOption(cat)} ${inr(amount, false)}`)
-                  : [
-                      t.stay ? `Stay ${inr(t.stay, false)}` : null,
-                      t.travel ? `Travel ${inr(t.travel, false)}` : null,
-                      t.food ? `Food ${inr(t.food, false)}` : null,
-                      t.other ? `Other ${inr(t.other, false)}` : null,
-                    ].filter(Boolean);
-                return (
-                  <div key={t.employee_id} className="overflow-hidden rounded-xl bg-surface-soft">
-                    <button
-                      type="button"
-                      className="flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-muted/40"
-                      onClick={() => setExpandedTraveller(open ? null : t.employee_id)}
-                      aria-expanded={open}
-                    >
-                      <div className="min-w-0">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <span className={`text-xs text-muted-foreground transition ${open ? "rotate-90" : ""}`}>▸</span>
-                          <p className="truncate text-sm font-semibold">{t.employee}</p>
-                        </div>
-                        {!open && breakdown.length ? (
-                          <p className="mt-0.5 truncate pl-5 text-[11px] text-muted-foreground">{breakdown.join(" · ")}</p>
-                        ) : null}
-                      </div>
-                      <div className="flex shrink-0 items-center gap-2">
-                        <Pill tone="camp">Camp</Pill>
-                        <span className="num text-sm font-semibold">{inr(t.total, false)}</span>
-                      </div>
-                    </button>
-                    {open ? (
-                      <div className="space-y-2 border-t border-border/60 px-3 py-2.5">
-                        {breakdown.length ? (
-                          <p className="text-xs text-muted-foreground">{breakdown.join(" · ")}</p>
-                        ) : null}
-                        {claims.length ? (
-                          <DataTable
-                            compact
-                            rows={claims as unknown as Record<string, unknown>[]}
-                            empty=""
-                            columns={[
-                              {
-                                key: "category",
-                                label: "For",
-                                render: (r) => labelizeOption(String(r.category || "other")),
-                              },
-                              { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
-                              { key: "status", label: "Status" },
-                              {
-                                key: "id",
-                                label: "",
-                                align: "right",
-                                render: (r) => <ClaimPay id={String(r.id)} status={String(r.status)} />,
-                              },
-                            ]}
-                          />
-                        ) : (
-                          <p className="text-xs text-muted-foreground">No claim lines for this traveller.</p>
-                        )}
-                      </div>
-                    ) : null}
+        {tab === "overview" || tab === "expenses" ? (
+          <Section
+            title="Money out"
+            hint="Spend by category (click a bar for details)"
+            actions={
+              <button type="button" className="btn-secondary inline-flex h-7 items-center gap-1.5 text-xs" onClick={goAddExpense}>
+                Add on Expenses page
+                <ExternalLink className="size-3 opacity-70" />
+              </button>
+            }
+          >
+            {moneyOutChart.some((b) => b.amount > 0) ? (
+              <>
+                <MoneyBars
+                  data={moneyOutChart}
+                  x="label"
+                  y="amount"
+                  height="md"
+                  showAllTicks
+                  labelsInside
+                  onBarClick={(payload) => {
+                    const key = payload?.key as MoneyOutBarKey | undefined;
+                    if (key) setSelectedMoneyOutBar(key);
+                  }}
+                />
+
+                <div className="pt-3">
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <p className="text-xs font-semibold text-muted-foreground">
+                      {MONEY_OUT_BARS.find((b) => b.key === selectedMoneyOutBar)?.label ?? "Details"}
+                    </p>
+                    <span className="num text-sm font-semibold">
+                      {inr(moneyOutChart.find((b) => b.key === selectedMoneyOutBar)?.amount || 0, false)}
+                    </span>
                   </div>
-                );
-              })}
-            </div>
-          ) : (
-            <p className="text-sm text-muted-foreground">No travellers yet.</p>
-          )}
-        </Section>
-      ) : null}
-      </section>
 
+                  {moneyOutDetails.mode === "claims" ? (
+                    <DataTable
+                      compact
+                      rows={moneyOutDetails.rows as unknown as Record<string, unknown>[]}
+                      empty="No reimbursement lines yet for this camp."
+                      columns={[
+                        { key: "date", label: "Date" },
+                        { key: "employee", label: "For" },
+                        {
+                          key: "category",
+                          label: "Type",
+                          render: (r) => labelizeOption(String(r.category || "other")),
+                        },
+                        {
+                          key: "amount",
+                          label: "Amount",
+                          align: "right",
+                          render: (r) => <span className="text-negative">{inr(Number(r.amount || 0), false)}</span>,
+                        },
+                        { key: "status", label: "Status" },
+                      ]}
+                    />
+                  ) : null}
+
+                  {moneyOutDetails.mode === "experts" ? (
+                    <DataTable
+                      compact
+                      rows={moneyOutDetails.rows as unknown as Record<string, unknown>[]}
+                      empty="No expert consultations recorded yet for this camp."
+                      columns={[
+                        { key: "expertType", label: "Expert type" },
+                        { key: "expertName", label: "Expert", render: (r) => String(r.expertName || "—") },
+                        { key: "count", label: "Consultations", align: "right", render: (r) => <span className="num">{Number(r.count || 0)}</span> },
+                        {
+                          key: "amount",
+                          label: "Total amount",
+                          align: "right",
+                          render: (r) => <span className="text-negative">{inr(Number(r.amount || 0), false)}</span>,
+                        },
+                      ]}
+                    />
+                  ) : null}
+
+                  {moneyOutDetails.mode === "txns" ? (
+                    <DataTable
+                      compact
+                      rows={moneyOutDetails.rows as unknown as Record<string, unknown>[]}
+                      empty="No expense lines yet for this category."
+                      columns={[
+                        { key: "date", label: "Date" },
+                        {
+                          key: "category",
+                          label: "For",
+                          render: (r) => labelizeOption(String(r.category || "other")),
+                        },
+                        { key: "description", label: "Description" },
+                        {
+                          key: "amount",
+                          label: "Amount",
+                          align: "right",
+                          render: (r) => <span className="text-negative">{inr(Number(r.amount || 0), false)}</span>,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">No camp costs yet.</p>
+            )}
+          </Section>
+        ) : null}
+
+        {tab === "overview" && showTeam ? (
+          <Section title="Team on this camp" hint="Camp reimbursements — food, travel, stay and other on-site spend" actions={<span className="num text-sm font-semibold">{inr(data.camp_reimb_total || 0, false)}</span>}>
+            {(data.travellers || []).length ? (
+              <div className="space-y-2">
+                {[...(data.travellers || [])]
+                  .sort((a, b) => Number(b.total || 0) - Number(a.total || 0))
+                  .map((t) => {
+                    const open = expandedTraveller === t.employee_id;
+                    const claims = (data.camp_claims || [])
+                      .filter((c) => c.employee_id === t.employee_id || (!c.employee_id && c.employee === t.employee))
+                      .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0));
+                    const categoryEntries = Object.entries(t.categories || {}).filter(([, amount]) => amount > 0);
+                    const breakdown = categoryEntries.length
+                      ? categoryEntries.map(([cat, amount]) => `${labelizeOption(cat)} ${inr(amount, false)}`)
+                      : [
+                          t.stay ? `Stay ${inr(t.stay, false)}` : null,
+                          t.travel ? `Travel ${inr(t.travel, false)}` : null,
+                          t.food ? `Food ${inr(t.food, false)}` : null,
+                          t.other ? `Other ${inr(t.other, false)}` : null,
+                        ].filter(Boolean);
+                    return (
+                      <div key={t.employee_id} className="overflow-hidden rounded-xl bg-surface-soft">
+                        <button
+                          type="button"
+                          className="flex w-full min-w-0 items-center justify-between gap-2 px-3 py-2.5 text-left transition hover:bg-muted/40"
+                          onClick={() => setExpandedTraveller(open ? null : t.employee_id)}
+                          aria-expanded={open}
+                        >
+                          <div className="min-w-0">
+                            <div className="flex min-w-0 items-center gap-2">
+                              <span className={`text-xs text-muted-foreground transition ${open ? "rotate-90" : ""}`}>▸</span>
+                              <p className="truncate text-sm font-semibold">{t.employee}</p>
+                            </div>
+                            {!open && breakdown.length ? (
+                              <p className="mt-0.5 truncate pl-5 text-[11px] text-muted-foreground">{breakdown.join(" · ")}</p>
+                            ) : null}
+                          </div>
+                          <div className="flex shrink-0 items-center gap-2">
+                            <Pill tone="camp">Camp</Pill>
+                            <span className="num text-sm font-semibold">{inr(t.total, false)}</span>
+                          </div>
+                        </button>
+                        {open ? (
+                          <div className="space-y-2 border-t border-border/60 px-3 py-2.5">
+                            {breakdown.length ? (
+                              <p className="text-xs text-muted-foreground">{breakdown.join(" · ")}</p>
+                            ) : null}
+                            {claims.length ? (
+                              <DataTable
+                                compact
+                                rows={claims as unknown as Record<string, unknown>[]}
+                                empty=""
+                                columns={[
+                                  {
+                                    key: "category",
+                                    label: "For",
+                                    render: (r) => labelizeOption(String(r.category || "other")),
+                                  },
+                                  { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
+                                  { key: "status", label: "Status" },
+                                  {
+                                    key: "id",
+                                    label: "",
+                                    align: "right",
+                                    render: (r) => <ClaimPay id={String(r.id)} status={String(r.status)} />,
+                                  },
+                                ]}
+                              />
+                            ) : (
+                              <p className="text-xs text-muted-foreground">No claim lines for this traveller.</p>
+                            )}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">No travellers yet.</p>
+            )}
+          </Section>
+        ) : null}
+      </section>
     </div>
   );
 }

@@ -131,6 +131,7 @@ export function MoneyBars({
   className = "",
   showAllTicks = false,
   labelsInside = false,
+  onBarClick,
 }: {
   data: object[];
   x?: string;
@@ -141,6 +142,8 @@ export function MoneyBars({
   showAllTicks?: boolean;
   /** Draw category names in white inside each bar (rotated); hide under-bar ticks. */
   labelsInside?: boolean;
+  /** Fired when user clicks a bar. Receives the original bar data item (payload). */
+  onBarClick?: (payload: any) => void;
 }) {
   const sizeClass = height === "fill" ? "h-full min-h-44" : height === "sm" ? "h-44" : "h-52";
 
@@ -163,7 +166,13 @@ export function MoneyBars({
             formatter={(v: number) => inr(v, false)}
             cursor={{ fill: "rgba(15, 107, 76, 0.06)" }}
           />
-          <Bar dataKey={y} fill={PRIMARY} radius={[8, 8, 4, 4]} maxBarSize={labelsInside ? 44 : 36}>
+          <Bar
+            dataKey={y}
+            fill={PRIMARY}
+            radius={[8, 8, 4, 4]}
+            maxBarSize={labelsInside ? 44 : 36}
+            onClick={(entry: any) => onBarClick?.(entry?.payload)}
+          >
             {labelsInside ? <LabelList dataKey={x} content={InsideBarLabel} /> : null}
           </Bar>
         </BarChart>

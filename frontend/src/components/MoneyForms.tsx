@@ -42,6 +42,7 @@ export type ExpenseSeed = {
   category?: string;
   description?: string | null;
   camp_id?: string | null;
+  city_id?: string | null;
   cost_nature?: string;
 };
 
@@ -113,7 +114,19 @@ export function ExpenseForm({
 }) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
-  const cats = campId ? CATS_CAMP : CATS_OPS;
+  const [startDate, setStartDate] = useState(seed?.date || new Date().toISOString().slice(0, 10));
+  const [endDate, setEndDate] = useState(seed?.end_date || "");
+  const [amount, setAmount] = useState(seed?.amount || "");
+  const [category, setCategory] = useState(seed?.category || (campId || seed?.camp_id ? "travel" : "rent"));
+  const [tool, setTool] = useState("cursor");
+  const [emp, setEmp] = useState("");
+  const [partner, setPartner] = useState("");
+  const [billingMode, setBillingMode] = useState<"prepaid" | "credit">("credit");
+  const [desc, setDesc] = useState(seed?.description || "");
+  const [camp, setCamp] = useState(seed?.camp_id || campId || "");
+  const [cityId, setCityId] = useState(seed?.city_id || "");
+  const linkedCamp = Boolean(campId || camp);
+  const cats = linkedCamp ? CATS_CAMP : CATS_OPS;
   const categoryOptions = useMemo(
     () => mergeCreatableOptions(cats, lu?.expense_categories),
     [cats, lu?.expense_categories],
@@ -122,16 +135,6 @@ export function ExpenseForm({
     () => mergeCreatableOptions(TOOLS, lu?.software_tools),
     [lu?.software_tools],
   );
-  const [startDate, setStartDate] = useState(seed?.date || new Date().toISOString().slice(0, 10));
-  const [endDate, setEndDate] = useState(seed?.end_date || "");
-  const [amount, setAmount] = useState(seed?.amount || "");
-  const [category, setCategory] = useState(seed?.category || (campId ? "travel" : "rent"));
-  const [tool, setTool] = useState("cursor");
-  const [emp, setEmp] = useState("");
-  const [partner, setPartner] = useState("");
-  const [billingMode, setBillingMode] = useState<"prepaid" | "credit">("credit");
-  const [desc, setDesc] = useState(seed?.description || "");
-  const [camp, setCamp] = useState(seed?.camp_id || campId || "");
 
   useEffect(() => {
     if (!seed) return;
@@ -141,6 +144,7 @@ export function ExpenseForm({
     if (seed.category) setCategory(seed.category);
     if (seed.description != null) setDesc(seed.description || "");
     if (seed.camp_id != null) setCamp(seed.camp_id || "");
+    if (seed.city_id != null) setCityId(seed.city_id || "");
   }, [seed]);
 
   const isLab = category === "lab_partners";
@@ -172,6 +176,7 @@ export function ExpenseForm({
           cost_nature: camp || campId ? "direct" : seed?.cost_nature || "indirect",
           description: description || null,
           camp_id: camp || campId || null,
+          city_id: cityId || seed?.city_id || null,
           employee_id: category === "salaries" ? emp || null : null,
           diagnostic_partner_id: isLab ? partner || null : null,
         }),
@@ -187,8 +192,8 @@ export function ExpenseForm({
     },
   });
   return (
-    <PanelForm title={campId ? "Add camp expense" : "Add expense"} submit="Submit for approval" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
-      {campId ? (
+    <PanelForm title={campId || camp ? "Add camp expense" : "Add expense"} submit="Submit for approval" busy={mut.isPending} onSubmit={(e) => { e.preventDefault(); mut.mutate(); }} onCancel={onDone}>
+      {campId || camp ? (
         <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">
           Delivery costs (lab partners, doctors, nutritionists, Metsights) post as camp direct cost / COGS.
         </p>
@@ -286,6 +291,18 @@ export function ExpenseForm({
           />
         </Field>
       ) : null}
+      {linkedCamp ? (
+        <Field label="City">
+          <CreatableSelect
+            value={cityId}
+            onChange={setCityId}
+            options={toOptions(lu?.cities)}
+            emptyOption="Select city"
+            allowCreate={false}
+            placeholder="Type city…"
+          />
+        </Field>
+      ) : null}
       {isDelivery ? (
         <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">
           {category === "lab_partners"
@@ -348,7 +365,15 @@ function normalizeChannelKey(raw: string): string {
   return c;
 }
 
-export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () => void }) {
+export function RevenueForm({
+  campId,
+  cityId: cityIdProp,
+  onDone,
+}: {
+  campId?: string;
+  cityId?: string;
+  onDone?: () => void;
+}) {
   const qc = useQueryClient();
   const { data: lu } = useLookups();
   const packages = lu?.packages || [];
@@ -369,6 +394,7 @@ export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () =
   const [channel, setChannel] = useState(campId ? "camp" : "b2b");
   const [client, setClient] = useState("");
   const [camp, setCamp] = useState(campId || "");
+  const [cityId, setCityId] = useState(cityIdProp || "");
   const [person, setPerson] = useState("");
   const [source, setSource] = useState("app");
   const [clinician, setClinician] = useState("");
@@ -376,6 +402,10 @@ export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () =
   const [notes, setNotes] = useState("");
   const [amount, setAmount] = useState("");
   const [lines, setLines] = useState<RevPkgLine[]>([newRevPkgLine()]);
+
+  useEffect(() => {
+    if (cityIdProp) setCityId(cityIdProp);
+  }, [cityIdProp]);
 
   const channelKey = campId ? "b2b" : normalizeChannelKey(channel);
   const usesPackages = channelKey === "b2b" || channelKey === "b2c" || Boolean(campId);
@@ -458,6 +488,7 @@ export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () =
         txn_date: date,
         channel: ch,
         camp_id: campId || camp || null,
+        city_id: cityId || cityIdProp || null,
         client_id: client || null,
         customer_id: matchedCustomer?.id || null,
         customer_name: matchedCustomer ? null : personName || null,
@@ -546,6 +577,18 @@ export function RevenueForm({ campId, onDone }: { campId?: string; onDone?: () =
           required
         />
       </Field>
+      {campId || camp ? (
+        <Field label="City">
+          <CreatableSelect
+            value={cityId}
+            onChange={setCityId}
+            options={toOptions(lu?.cities)}
+            emptyOption="Select city"
+            allowCreate={false}
+            placeholder="Type city…"
+          />
+        </Field>
+      ) : null}
 
       {channelKey === "b2b" && !campId ? (
         <>

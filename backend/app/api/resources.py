@@ -299,8 +299,16 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
         select(Transaction).where(Transaction.camp_id == camp.id, Transaction.status == "posted").order_by(Transaction.txn_date)
     ).all()
     pnl["transactions"] = [
-        {"id": t.id, "date": t.txn_date.isoformat(), "type": t.txn_type, "category": t.category,
-         "description": t.description, "amount": float(t.net_amount), "cost_nature": t.cost_nature}
+        {
+            "id": t.id,
+            "date": t.txn_date.isoformat(),
+            "type": t.txn_type,
+            "category": t.category,
+            "description": t.description,
+            "amount": float(t.net_amount),
+            "cost_nature": t.cost_nature,
+            "city_id": t.city_id,
+        }
         for t in txns
     ]
     pnl["client"] = db.get(Client, camp.client_id).name if camp.client_id else None

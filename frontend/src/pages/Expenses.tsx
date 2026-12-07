@@ -157,10 +157,11 @@ function bucketOf(e: Exp): string {
 export function Expenses() {
   const qc = useQueryClient();
   const { filters } = useFilters();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [open, setOpen] = useState<"none" | "bill" | "monthly">("none");
   const [expenseSeed, setExpenseSeed] = useState<ExpenseSeed | null>(null);
   const [reimbSeed, setReimbSeed] = useState<ReimbSeed | null>(null);
+  const [deepCampId, setDeepCampId] = useState<string | undefined>(undefined);
   const [bucket, setBucket] = useState("all");
   const [grain, setGrain] = useState("month");
   const [payMonth, setPayMonth] = useState<string | null>(null);
@@ -184,6 +185,24 @@ export function Expenses() {
     if (!raw) return;
     if (BUCKETS.some((b) => b.id === raw)) selectBucket(raw);
   }, [searchParams]);
+
+  useEffect(() => {
+    const openParam = (searchParams.get("open") || "").toLowerCase();
+    const camp = searchParams.get("camp") || "";
+    const city = searchParams.get("city") || "";
+    if (openParam !== "expense" && openParam !== "bill") return;
+    setOpen("bill");
+    setDeepCampId(camp || undefined);
+    setExpenseSeed({
+      camp_id: camp || null,
+      city_id: city || null,
+    });
+    const next = new URLSearchParams(searchParams);
+    next.delete("open");
+    next.delete("camp");
+    next.delete("city");
+    setSearchParams(next, { replace: true });
+  }, [searchParams, setSearchParams]);
   const { data: exp } = useQuery({ queryKey: ["expenses"], queryFn: () => api<{ items: Exp[] }>("/expenses") });
   const { data: reimb } = useQuery({ queryKey: ["reimb"], queryFn: () => api<{ items: Reimb[] }>("/reimbursements") });
   const { data: emps } = useQuery({ queryKey: ["employees"], queryFn: () => api<{ items: Emp[] }>("/employees") });
@@ -366,6 +385,7 @@ export function Expenses() {
               className={open === "monthly" ? "btn-primary" : "btn-secondary"}
               onClick={() => {
                 setExpenseSeed(null);
+                setDeepCampId(undefined);
                 setOpen("monthly");
               }}
             >
@@ -375,6 +395,8 @@ export function Expenses() {
               className={open === "bill" ? "btn-primary" : "btn-secondary"}
               onClick={() => {
                 setReimbSeed(null);
+                setExpenseSeed(null);
+                setDeepCampId(undefined);
                 setOpen("bill");
               }}
             >
@@ -393,9 +415,11 @@ export function Expenses() {
             }}
           />
           <ExpenseForm
+            campId={deepCampId}
             seed={expenseSeed}
             onDone={() => {
               setExpenseSeed(null);
+              setDeepCampId(undefined);
               setOpen("none");
             }}
           />
