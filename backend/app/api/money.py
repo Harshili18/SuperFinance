@@ -2,7 +2,7 @@ import re
 from decimal import Decimal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.config import settings
@@ -626,6 +626,40 @@ def app_revenue(db: Session = Depends(get_db), user: User = Depends(current_user
         )
     ) or 0
 
+    # Same scope as `expenses` KPI — do not apply period filters here.
+    expense_rows = db.scalars(
+        select(Transaction)
+        .where(
+            Transaction.org_id == user.org_id,
+            Transaction.status == "posted",
+            Transaction.channel.in_(["app", "b2c"]),
+            or_(
+                Transaction.txn_type == "cogs",
+                and_(
+                    Transaction.txn_type.in_(["expense", "reimbursement"]),
+                    Transaction.cost_nature == "direct",
+                ),
+            ),
+        )
+        .order_by(Transaction.txn_date.desc())
+        .limit(500)
+    ).all()
+    expense_items = [
+        {
+            "id": t.id,
+            "date": t.txn_date.isoformat(),
+            "type": t.txn_type,
+            "category": t.category,
+            "subcategory": t.subcategory,
+            "description": t.description,
+            "amount": float(t.net_amount),
+            "channel": t.channel,
+            "payment_status": t.payment_status,
+            "cost_nature": t.cost_nature,
+        }
+        for t in expense_rows
+    ]
+
     # Monthly sales = tests + consultations combined
     monthly_map: dict[str, float] = {}
     for series in (
@@ -649,6 +683,7 @@ def app_revenue(db: Session = Depends(get_db), user: User = Depends(current_user
         "revenue_tests": float(rev_tests),
         "revenue_consultations": float(rev_consultations),
         "monthly": monthly,
+        "expense_items": expense_items,
     }
 
 

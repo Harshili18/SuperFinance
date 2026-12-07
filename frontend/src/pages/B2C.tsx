@@ -10,6 +10,19 @@ import { KpiCard } from "../components/KpiCard";
 import { MoneyBars, MoneyLine, Panel } from "../components/Charts";
 import { Section, labelizeOption } from "../components/FormKit";
 
+type ExpTxn = {
+  id: string;
+  date: string;
+  type: string;
+  category?: string | null;
+  subcategory?: string | null;
+  description?: string | null;
+  amount: number;
+  channel?: string | null;
+  payment_status?: string | null;
+  cost_nature?: string | null;
+};
+
 type AppRev = {
   revenue: number;
   transactions: number;
@@ -21,6 +34,7 @@ type AppRev = {
   revenue_tests: number;
   revenue_consultations: number;
   monthly: { month: string; amount: number }[];
+  expense_items?: ExpTxn[];
 };
 
 type RevRow = {
@@ -41,18 +55,6 @@ type RevRow = {
   consult_type?: string | null;
   status?: string | null;
   description?: string | null;
-};
-
-type ExpTxn = {
-  id: string;
-  date: string;
-  type: string;
-  category?: string | null;
-  subcategory?: string | null;
-  description?: string | null;
-  amount: number;
-  channel?: string | null;
-  payment_status?: string | null;
 };
 
 type KpiId = "total" | "tests" | "consultations" | "expense" | "orders" | "aov";
@@ -169,10 +171,6 @@ export function B2C() {
     queryKey: ["revenue-lines"],
     queryFn: () => api<{ items: RevRow[] }>("/revenue"),
   });
-  const { data: expData } = useQuery({
-    queryKey: ["txns", "expenses", "b2c"],
-    queryFn: () => api<{ items: ExpTxn[] }>("/transactions?tab=expenses"),
-  });
 
   const monthly = useMemo(
     () => (data?.monthly || []).map((r) => ({ ...r, month: monthLabel(r.month) })),
@@ -195,12 +193,10 @@ export function B2C() {
         .sort((a, b) => (a.date < b.date ? 1 : -1)),
     [allRevenue],
   );
+  // Same lines that make up the Total expense KPI (from /app-revenue).
   const expenseRows = useMemo(
-    () =>
-      (expData?.items || [])
-        .filter((r) => isB2cChannel(r.channel))
-        .sort((a, b) => (a.date < b.date ? 1 : -1)),
-    [expData],
+    () => [...(data?.expense_items || [])].sort((a, b) => (a.date < b.date ? 1 : -1)),
+    [data?.expense_items],
   );
 
   const moneyOutChart = useMemo(() => {
