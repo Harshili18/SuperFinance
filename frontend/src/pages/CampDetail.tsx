@@ -568,30 +568,34 @@ export function CampDetail() {
         {tab === "overview" || tab === "revenue" ? (
           <div
             className={`grid items-stretch gap-3 ${
-              showCityMix
-                ? tab === "overview"
-                  ? "lg:grid-cols-3"
-                  : "lg:grid-cols-2"
-                : ""
+              showCityMix ? "lg:grid-cols-2" : ""
             }`}
           >
-            {showCityMix && (tab === "overview" || tab === "revenue") ? (
-              <Section title="Revenue by city" hint="Share of camp revenue across cities">
-                {cityRevenuePie.length ? (
-                  <MoneyPie data={cityRevenuePie} />
-                ) : (
-                  <p className="text-sm text-muted-foreground">No city revenue yet.</p>
-                )}
-              </Section>
-            ) : null}
-            {showCityMix && tab === "overview" ? (
-              <Section title="Expense by city" hint="Share of camp spend across cities">
-                {cityExpensePie.length ? (
-                  <MoneyPie data={cityExpensePie} />
-                ) : (
-                  <p className="text-sm text-muted-foreground">No city expenses yet.</p>
-                )}
-              </Section>
+            {showCityMix ? (
+              <div
+                className={`grid min-w-0 items-stretch gap-3 ${
+                  tab === "overview" ? "sm:grid-cols-2" : ""
+                }`}
+              >
+                {(tab === "overview" || tab === "revenue") ? (
+                  <Section title="Revenue by city" hint="Share of camp revenue across cities">
+                    {cityRevenuePie.length ? (
+                      <MoneyPie data={cityRevenuePie} />
+                    ) : (
+                      <p className="text-sm text-muted-foreground">No city revenue yet.</p>
+                    )}
+                  </Section>
+                ) : null}
+                {tab === "overview" ? (
+                  <Section title="Expense by city" hint="Share of camp spend across cities">
+                    {cityExpensePie.length ? (
+                      <MoneyPie data={cityExpensePie} />
+                    ) : (
+                      <p className="text-sm text-muted-foreground">No city expenses yet.</p>
+                    )}
+                  </Section>
+                ) : null}
+              </div>
             ) : null}
             <Section
               title="Money in"
