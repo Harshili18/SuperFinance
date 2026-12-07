@@ -5,7 +5,7 @@ import { useNavigate } from "react-router-dom";
 import { api, type Kpi } from "../lib/api";
 import { toQuery, useFilters } from "../lib/filters";
 import { delta, inr, monthLabel, pct } from "../lib/format";
-import { MoneyBars, MoneyLine, Panel } from "../components/Charts";
+import { MoneyLine, MoneyPie, Panel, COLORS } from "../components/Charts";
 import { PageHeader } from "../components/AppShell";
 
 type Attention = { text: string; to: string; kind?: string };
@@ -215,6 +215,12 @@ export function Overview() {
 
   const attentionRows = useMemo(() => buildAttentionRows(data?.attention || []), [data?.attention]);
 
+  const cityData = useMemo(
+    () => (data?.charts.by_city || []).slice(0, 6).map((c) => ({ name: c.label || c.key, value: c.amount })),
+    [data],
+  );
+  const cityTotal = cityData.reduce((s, c) => s + c.value, 0);
+
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading company finance…</p>;
   if (error || !data) return <p className="text-sm text-negative">Could not load the dashboard. Is the API running?</p>;
 
@@ -384,14 +390,34 @@ export function Overview() {
           )}
         </section>
 
-        <Panel title="Revenue by city" description="Top cities in the selected period">
-          <MoneyBars
-            height="sm"
-            data={(data.charts.by_city || []).slice(0, 8).map((r) => ({
-              label: r.label || r.key,
-              amount: r.amount,
-            }))}
-          />
+        <Panel title="City-wise revenue" description="Distribution across operating cities">
+          <div className="grid gap-3 sm:grid-cols-[1fr_0.95fr] sm:items-center">
+            <div className="relative">
+              <MoneyPie data={cityData} showLegend={false} />
+              {cityTotal > 0 ? (
+                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+                  <div className="text-center">
+                    <p className="num text-sm font-bold tracking-tight">{inr(cityTotal)}</p>
+                    <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">Total</p>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            <ul className="space-y-1.5">
+              {cityData.map((c, i) => {
+                const share = cityTotal ? (c.value / cityTotal) * 100 : 0;
+                return (
+                  <li key={c.name} className="flex items-center gap-2 text-sm">
+                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />
+                    <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                    <span className="num shrink-0 text-xs font-semibold">{inr(c.value)}</span>
+                    <span className="w-9 shrink-0 text-right text-[11px] text-muted-foreground">{share.toFixed(0)}%</span>
+                  </li>
+                );
+              })}
+              {!cityData.length ? <li className="text-sm text-muted-foreground">No city revenue in this period.</li> : null}
+            </ul>
+          </div>
         </Panel>
       </div>
     </div>

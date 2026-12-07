@@ -1,23 +1,19 @@
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight, Download } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api, type Kpi } from "../lib/api";
 import { toQuery, useFilters } from "../lib/filters";
 import { delta, inr, pct } from "../lib/format";
-import { MoneyPie, COLORS } from "../components/Charts";
 import { PageHeader } from "../components/AppShell";
 import { DataTable } from "../components/DataTable";
-import { CreatableSelect, downloadExport } from "../components/FormKit";
+import { downloadExport } from "../components/FormKit";
 
 type Dash = {
   revenue: Kpi;
   gross_profit: Kpi;
   gross_margin: Kpi;
   ebitda: Kpi;
-  charts: {
-    by_city: { label?: string; key: string; amount: number }[];
-  };
 };
 
 type Expl = {
@@ -107,12 +103,6 @@ export function MIS() {
     queryFn: () => api<Expl>(`/profitability${toQuery(filters)}&group_by=${group}&sort=${sort}`),
   });
 
-  const cityData = useMemo(
-    () => (data?.charts.by_city || []).map((c) => ({ name: c.label || c.key, value: c.amount })),
-    [data],
-  );
-  const cityTotal = cityData.reduce((s, c) => s + c.value, 0);
-
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading MIS…</p>;
   if (error || !data) return <p className="text-sm text-negative">Could not load analytics. Is the API running?</p>;
 
@@ -129,51 +119,15 @@ export function MIS() {
         }
       />
 
-      <div className="grid gap-3 lg:grid-cols-[1.05fr_1fr]">
-        <section className="relative overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
-          <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(15,107,76,0.12),_transparent_55%),linear-gradient(160deg,_rgba(232,240,236,0.9),_transparent_55%)]" />
-          <div className="relative grid grid-cols-2 gap-x-4 gap-y-4 p-4 md:p-5">
-            <HeroMetric label="Total revenue" kpi={data.revenue} onClick={() => nav("/revenue")} />
-            <HeroMetric label="Gross profit" kpi={data.gross_profit} onClick={() => nav("/pnl")} />
-            <HeroMetric label="Gross margin" kpi={data.gross_margin} format="pct" />
-            <HeroMetric label="EBITDA" kpi={data.ebitda} onClick={() => nav("/pnl")} />
-          </div>
-        </section>
-
-        <section className="surface-card p-3.5 md:p-4">
-          <div className="mb-2.5">
-            <h3 className="text-sm font-semibold tracking-tight">City-wise revenue</h3>
-            <p className="mt-0.5 text-xs text-muted-foreground">Distribution across operating cities</p>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-[1fr_0.95fr] sm:items-center">
-            <div className="relative">
-              <MoneyPie data={cityData} showLegend={false} />
-              {cityTotal > 0 ? (
-                <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-                  <div className="text-center">
-                    <p className="num text-sm font-bold tracking-tight">{inr(cityTotal)}</p>
-                    <p className="text-[10px] font-medium uppercase tracking-[0.08em] text-muted-foreground">Total</p>
-                  </div>
-                </div>
-              ) : null}
-            </div>
-            <ul className="space-y-1.5">
-              {cityData.slice(0, 6).map((c, i) => {
-                const share = cityTotal ? (c.value / cityTotal) * 100 : 0;
-                return (
-                  <li key={c.name} className="flex items-center gap-2 text-sm">
-                    <span className="size-2.5 shrink-0 rounded-full" style={{ background: COLORS[i % COLORS.length] }} />
-                    <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
-                    <span className="num shrink-0 text-xs font-semibold">{inr(c.value)}</span>
-                    <span className="w-9 shrink-0 text-right text-[11px] text-muted-foreground">{share.toFixed(0)}%</span>
-                  </li>
-                );
-              })}
-              {!cityData.length ? <li className="text-sm text-muted-foreground">No city revenue in this period.</li> : null}
-            </ul>
-          </div>
-        </section>
-      </div>
+      <section className="relative overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
+        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(15,107,76,0.12),_transparent_55%),linear-gradient(160deg,_rgba(232,240,236,0.9),_transparent_55%)]" />
+        <div className="relative grid grid-cols-2 gap-x-4 gap-y-4 p-4 md:grid-cols-4 md:p-5">
+          <HeroMetric label="Total revenue" kpi={data.revenue} onClick={() => nav("/revenue")} />
+          <HeroMetric label="Gross profit" kpi={data.gross_profit} onClick={() => nav("/pnl")} />
+          <HeroMetric label="Gross margin" kpi={data.gross_margin} format="pct" />
+          <HeroMetric label="EBITDA" kpi={data.ebitda} onClick={() => nav("/pnl")} />
+        </div>
+      </section>
 
       <section className="surface-card min-w-0 p-3.5 md:p-4">
         <div className="mb-3">
@@ -195,39 +149,24 @@ export function MIS() {
               {g.label}
             </button>
           ))}
-          <div className="ml-auto w-44" title="Sort segments">
-            <CreatableSelect
-              className="h-7 rounded-full border border-border bg-card px-2 text-xs"
+          <label className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground">
+            <span className="font-medium">Sort</span>
+            <select
+              className="h-8 min-w-[10.5rem] rounded-xl border border-input bg-card px-2.5 text-xs font-medium text-foreground outline-none transition focus-visible:border-primary/40 focus-visible:ring-2 focus-visible:ring-primary/15"
               value={sort}
-              onChange={setSort}
-              options={[
-                { value: "profit_desc", label: "Highest profit" },
-                { value: "revenue_desc", label: "Highest revenue" },
-                { value: "margin_asc", label: "Lowest margin" },
-                { value: "loss_making", label: "Loss-making only" },
-              ]}
-              allowCreate={false}
-              placeholder="Sort…"
-            />
-          </div>
+              onChange={(e) => setSort(e.target.value)}
+              aria-label="Sort segments"
+            >
+              <option value="profit_desc">Highest profit</option>
+              <option value="revenue_desc">Highest revenue</option>
+              <option value="margin_asc">Lowest margin</option>
+              <option value="loss_making">Loss-making only</option>
+            </select>
+          </label>
         </div>
 
         {expl ? (
           <>
-            <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
-              {[
-                ["Revenue", inr(expl.revenue)],
-                ["Direct costs", inr(expl.direct_costs)],
-                ["Contribution", inr(expl.contribution)],
-                ["Contrib. margin", pct(expl.contribution_margin)],
-                ["Net profit", inr(expl.net_profit)],
-              ].map(([label, value]) => (
-                <div key={label} className="rounded-xl bg-surface-soft px-2.5 py-2">
-                  <p className="text-[11px] text-muted-foreground">{label}</p>
-                  <p className="num mt-0.5 text-sm font-semibold tracking-tight">{value}</p>
-                </div>
-              ))}
-            </div>
             {expl.cost_note ? <p className="mb-3 text-[11px] text-muted-foreground">{expl.cost_note}</p> : null}
             <DataTable
               rows={expl.rows.map((r) => ({

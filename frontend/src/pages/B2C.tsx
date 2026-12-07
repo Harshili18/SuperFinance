@@ -1,11 +1,14 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+import { ExternalLink } from "lucide-react";
 import { api } from "../lib/api";
 import { inr, monthLabel } from "../lib/format";
 import { DataTable } from "../components/DataTable";
 import { PageHeader } from "../components/AppShell";
 import { KpiCard } from "../components/KpiCard";
-import { MoneyLine, Panel } from "../components/Charts";
+import { MoneyBars, MoneyLine, Panel } from "../components/Charts";
+import { Section, labelizeOption } from "../components/FormKit";
 
 type AppRev = {
   revenue: number;
@@ -54,14 +57,40 @@ type ExpTxn = {
 
 type KpiId = "total" | "tests" | "consultations" | "expense" | "orders" | "aov";
 
+type MoneyOutBarKey =
+  | "diagnostic_labs"
+  | "experts"
+  | "metsights"
+  | "marketing"
+  | "software"
+  | "salaries"
+  | "other";
+
+const MONEY_OUT_BARS: { key: MoneyOutBarKey; label: string }[] = [
+  { key: "diagnostic_labs", label: "Diagnostic labs" },
+  { key: "experts", label: "Experts" },
+  { key: "metsights", label: "Metsights / Bio-AI engine" },
+  { key: "marketing", label: "Marketing" },
+  { key: "software", label: "AI / software" },
+  { key: "salaries", label: "Salaries" },
+  { key: "other", label: "Other costs" },
+];
+
+const DIAGNOSTIC_LABS_CATS = new Set(["lab_partners", "lab", "diagnostic", "phlebotomist", "medical"]);
+const EXPERTS_CATS = new Set(["doctors", "nutritionists", "consultation", "consultations"]);
+const SALARIES_CATS = new Set(["staffing", "salaries", "salary"]);
+const SOFTWARE_CATS = new Set(["software", "technology", "cursor", "claude", "figma"]);
+const MARKETING_CATS = new Set(["marketing", "marketing_materials", "events", "event"]);
+
 const SOURCE_LABELS: Record<string, string> = {
   app: "App",
   website: "Website",
-  direct_contact: "Direct contact",
-  direct: "Direct contact",
-  b2b_upsell: "B2B upsell",
-  upsell: "B2B upsell",
+  direct_contact: "Direct",
+  direct: "Direct",
+  b2b_upsell: "Upsell",
+  upsell: "Upsell",
   camp_upsell: "Camp upsell",
+  consultation: "App",
 };
 
 const CONSULT_TYPE_LABELS: Record<string, string> = {
@@ -86,6 +115,17 @@ function sourceLabel(raw: string | null | undefined): string {
   return SOURCE_LABELS[key] || raw.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+/** e.g. "Test - App", "Consultation - Website", "Test - Upsell" */
+function bookedViaLabel(row: { channel?: string | null; source?: string | null }): string {
+  const kind = isConsultChannel(row.channel) ? "Consultation" : "Test";
+  const raw = String(row.source || "").toLowerCase();
+  // Skip values that just repeat the channel name (legacy posts).
+  if (!raw || raw === "consultation" || raw === "b2c" || raw === "test" || raw === "tests") {
+    return `${kind} - ${isConsultChannel(row.channel) ? "Direct" : "App"}`;
+  }
+  return `${kind} - ${sourceLabel(raw)}`;
+}
+
 function consultTypeLabel(raw: string | null | undefined): string {
   if (!raw) return "—";
   const key = raw.toLowerCase();
@@ -95,6 +135,18 @@ function consultTypeLabel(raw: string | null | undefined): string {
 function rowQuantity(r: RevRow): number {
   const q = Number(r.quantity);
   return Number.isFinite(q) && q > 0 ? q : 1;
+}
+
+function txnToMoneyOutBarKey(txn: { type?: string; category?: string | null; subcategory?: string | null }): MoneyOutBarKey {
+  const c = String(txn.subcategory || txn.category || "").toLowerCase();
+  if (DIAGNOSTIC_LABS_CATS.has(c)) return "diagnostic_labs";
+  if (c === "metsights") return "metsights";
+  if (EXPERTS_CATS.has(c)) return "experts";
+  if (SALARIES_CATS.has(c)) return "salaries";
+  if (SOFTWARE_CATS.has(c)) return "software";
+  if (MARKETING_CATS.has(c)) return "marketing";
+  if (c === "miscellaneous" || c === "misc" || c === "other") return "other";
+  return "other";
 }
 
 const KPI_TITLES: Record<KpiId, string> = {
@@ -107,8 +159,10 @@ const KPI_TITLES: Record<KpiId, string> = {
 };
 
 export function B2C() {
+  const nav = useNavigate();
   const tableRef = useRef<HTMLElement | null>(null);
   const [activeKpi, setActiveKpi] = useState<KpiId>("total");
+  const [selectedMoneyOutBar, setSelectedMoneyOutBar] = useState<MoneyOutBarKey>("diagnostic_labs");
 
   const { data } = useQuery({ queryKey: ["app-rev"], queryFn: () => api<AppRev>("/app-revenue") });
   const { data: revData } = useQuery({
@@ -149,6 +203,36 @@ export function B2C() {
     [expData],
   );
 
+  const moneyOutChart = useMemo(() => {
+    const buckets = Object.fromEntries(MONEY_OUT_BARS.map((b) => [b.key, 0])) as Record<MoneyOutBarKey, number>;
+    for (const t of expenseRows) {
+      const key = txnToMoneyOutBarKey(t);
+      buckets[key] = (buckets[key] || 0) + Math.abs(Number(t.amount || 0));
+    }
+    return MONEY_OUT_BARS.map((b) => ({ ...b, amount: buckets[b.key] || 0 }));
+  }, [expenseRows]);
+
+  useEffect(() => {
+    const first = moneyOutChart.find((b) => b.amount > 0)?.key ?? MONEY_OUT_BARS[0].key;
+    setSelectedMoneyOutBar((prev) => (moneyOutChart.some((b) => b.key === prev && b.amount > 0) ? prev : first));
+  }, [moneyOutChart]);
+
+  const moneyOutDetailRows = useMemo(
+    () =>
+      expenseRows
+        .filter((t) => txnToMoneyOutBarKey(t) === selectedMoneyOutBar)
+        .map((t) => ({
+          id: t.id,
+          date: t.date,
+          category: t.category || t.subcategory,
+          description: t.description,
+          amount: Math.abs(Number(t.amount || 0)),
+          type: t.type,
+        }))
+        .sort((a, b) => Number(b.amount || 0) - Number(a.amount || 0)),
+    [expenseRows, selectedMoneyOutBar],
+  );
+
   const packageRows = useMemo(() => {
     const map = new Map<string, { id: string; label: string; sales: number; amount: number }>();
     for (const r of testRows) {
@@ -168,6 +252,8 @@ export function B2C() {
       tableRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
     });
   };
+
+  const goAddExpense = () => nav("/expenses");
 
   const totalExpense = Number(data?.expenses ?? data?.cogs ?? 0);
 
@@ -236,34 +322,75 @@ export function B2C() {
         </p>
 
         {activeKpi === "expense" ? (
-          <DataTable
-            rows={expenseRows as unknown as Record<string, unknown>[]}
-            empty="No B2C expenses posted yet."
-            columns={[
-              { key: "date", label: "Date" },
-              {
-                key: "type",
-                label: "Type",
-                render: (r) => String(r.type || "—").replace(/_/g, " "),
-              },
-              {
-                key: "category",
-                label: "Category",
-                render: (r) => String(r.category || r.subcategory || "—"),
-              },
-              {
-                key: "description",
-                label: "Description",
-                render: (r) => String(r.description || "—"),
-              },
-              {
-                key: "amount",
-                label: "Amount",
-                align: "right",
-                render: (r) => inr(Number(r.amount)),
-              },
-            ]}
-          />
+          <Section
+            title="Money out"
+            hint="Spend by category (click a bar for details)"
+            actions={
+              <button
+                type="button"
+                className="btn-secondary inline-flex h-7 items-center gap-1.5 text-xs"
+                onClick={goAddExpense}
+              >
+                Add on Expenses page
+                <ExternalLink className="size-3 opacity-70" />
+              </button>
+            }
+          >
+            {moneyOutChart.some((b) => b.amount > 0) ? (
+              <>
+                <MoneyBars
+                  data={moneyOutChart}
+                  x="label"
+                  y="amount"
+                  height="md"
+                  showAllTicks
+                  labelsInside
+                  onBarClick={(payload) => {
+                    const key = payload?.key as MoneyOutBarKey | undefined;
+                    if (key) setSelectedMoneyOutBar(key);
+                  }}
+                />
+                <div className="pt-3">
+                  <div className="mb-2 flex items-center justify-between gap-3">
+                    <p className="text-xs font-semibold text-muted-foreground">
+                      {MONEY_OUT_BARS.find((b) => b.key === selectedMoneyOutBar)?.label ?? "Details"}
+                    </p>
+                    <span className="num text-sm font-semibold">
+                      {inr(moneyOutChart.find((b) => b.key === selectedMoneyOutBar)?.amount || 0, false)}
+                    </span>
+                  </div>
+                  <DataTable
+                    compact
+                    rows={moneyOutDetailRows as unknown as Record<string, unknown>[]}
+                    empty="No expense lines yet for this category."
+                    columns={[
+                      { key: "date", label: "Date" },
+                      {
+                        key: "category",
+                        label: "For",
+                        render: (r) => labelizeOption(String(r.category || "other")),
+                      },
+                      {
+                        key: "description",
+                        label: "Description",
+                        render: (r) => String(r.description || "—"),
+                      },
+                      {
+                        key: "amount",
+                        label: "Amount",
+                        align: "right",
+                        render: (r) => (
+                          <span className="text-negative">{inr(Number(r.amount || 0), false)}</span>
+                        ),
+                      },
+                    ]}
+                  />
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-muted-foreground">No B2C expenses posted yet.</p>
+            )}
+          </Section>
         ) : null}
 
         {activeKpi === "tests" || activeKpi === "orders" || activeKpi === "aov" ? (
@@ -372,12 +499,13 @@ export function B2C() {
             columns={[
               { key: "date", label: "Date" },
               {
-                key: "channel",
-                label: "Channel",
+                key: "source",
+                label: "Booked via",
                 render: (r) =>
-                  isConsultChannel(String(r.channel))
-                    ? "Consultation"
-                    : "Tests / packages",
+                  bookedViaLabel({
+                    channel: String(r.channel || ""),
+                    source: r.source != null ? String(r.source) : null,
+                  }),
               },
               {
                 key: "person",
@@ -390,7 +518,7 @@ export function B2C() {
                 render: (r) =>
                   isConsultChannel(String(r.channel))
                     ? String(r.clinician || consultTypeLabel(String(r.consult_type || "")) || "—")
-                    : String(r.package || sourceLabel(String(r.source || "")) || "—"),
+                    : String(r.package || "—"),
               },
               {
                 key: "amount",

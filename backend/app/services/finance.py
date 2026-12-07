@@ -987,7 +987,7 @@ def explore(db: Session, f: Filters, group_by: str, sort: str = "profit_desc") -
         "net_margin": float(pct(net, rev) or 0),
         "group_by": group_by,
         "sort": sort,
-        "cost_note": "Segment rows show revenue and direct costs from the ledger. Company operating costs may be allocated separately and are shown in the summary above — not double-counted into every segment unless posted with that dimension.",
+        "cost_note": "Segment rows show revenue and direct costs from the ledger. Company operating costs may be allocated separately — not double-counted into every segment unless posted with that dimension.",
         "rows": rows,
     }
 

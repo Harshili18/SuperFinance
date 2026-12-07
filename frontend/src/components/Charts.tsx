@@ -35,10 +35,24 @@ export function MoneyLine({ data, x = "month", y = "amount", y2, height = "md" }
   return (
     <div className={`w-full min-w-0 ${height === "sm" ? "h-44" : "h-52"}`}>
       <ResponsiveContainer>
-        <LineChart data={data} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+        <LineChart data={data} margin={{ top: 8, right: 8, left: 4, bottom: 8 }}>
           <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
-          <XAxis dataKey={x} tick={{ fontSize: 11, fill: TICK }} axisLine={false} tickLine={false} />
-          <YAxis tick={{ fontSize: 11, fill: TICK }} tickFormatter={(v) => inr(v)} axisLine={false} tickLine={false} width={56} />
+          <XAxis
+            dataKey={x}
+            tick={{ fontSize: 11, fill: TICK }}
+            tickMargin={10}
+            height={36}
+            axisLine={false}
+            tickLine={false}
+          />
+          <YAxis
+            tick={{ fontSize: 11, fill: TICK }}
+            tickMargin={8}
+            tickFormatter={(v) => inr(v)}
+            axisLine={false}
+            tickLine={false}
+            width={60}
+          />
           <Tooltip
             contentStyle={tipStyle}
             formatter={(v: number) => inr(v, false)}

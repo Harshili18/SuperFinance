@@ -83,7 +83,7 @@ export function Camps() {
         cost: Number(r.total_cost || 0),
       }))
       .sort((a, b) => b.revenue + b.cost - (a.revenue + a.cost))
-      .slice(0, 10);
+      .slice(0, 5);
   }, [rows]);
 
   const focusTable = (kpi: string, key: SortKey = null) => {
@@ -170,7 +170,7 @@ export function Camps() {
         <Panel
           className="flex h-full min-h-0 flex-col"
           title="Revenue & cost by camp"
-          description="Top camps by activity — click a bar to open the camp"
+          description="Top 5 camps by activity — click a bar to open the camp"
         >
           <div className="min-h-0 flex-1">
             {campChart.length ? (
