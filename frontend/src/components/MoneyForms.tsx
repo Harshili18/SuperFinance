@@ -3,6 +3,7 @@ import { Plus, Trash2, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { api, apiUrl } from "../lib/api";
 import { amountInWordsInr, formatInvoiceDate, inrExact } from "../lib/format";
+import { INVOICE_BRAND } from "../lib/invoiceBranding";
 import {
   CreatableSelect,
   Field,
@@ -981,7 +982,6 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
   const clientName = selectedClient?.name || "Client";
   const campName = lu?.camps.find((c) => c.id === camp)?.name;
   const packages = lu?.packages || [];
-  const org = lu?.org;
   const supplyPlace = placeOfSupplyLabel(selectedClient?.city_id, lu?.cities);
 
   const computed = useMemo(() => {
@@ -1344,7 +1344,6 @@ export function InvoiceForm({ onDone }: { onDone?: () => void }) {
 
       {previewOpen ? (
         <InvoicePreviewModal
-          org={org}
           clientName={clientName}
           clientGstin={selectedClient?.gstin}
           billingAddress={selectedClient?.billing_address}
@@ -1514,7 +1513,6 @@ function QuickAddItemModal({
 }
 
 function InvoicePreviewModal({
-  org,
   clientName,
   clientGstin,
   billingAddress,
@@ -1529,19 +1527,6 @@ function InvoicePreviewModal({
   total,
   onClose,
 }: {
-  org?: {
-    name?: string;
-    legal_name?: string | null;
-    gstin?: string | null;
-    address?: string | null;
-    phone?: string | null;
-    email?: string | null;
-    website?: string | null;
-    bank_name?: string | null;
-    bank_account?: string | null;
-    bank_ifsc?: string | null;
-    bank_branch?: string | null;
-  } | null;
   clientName: string;
   clientGstin?: string | null;
   billingAddress?: string | null;
@@ -1564,7 +1549,7 @@ function InvoicePreviewModal({
   total: number;
   onClose: () => void;
 }) {
-  const legal = (org?.legal_name || org?.name || "Organization").toUpperCase();
+  const b = INVOICE_BRAND;
   const gstRate = rows[0]?.gst ?? 18;
   const totalQty = rows.reduce((s, r) => s + (r.qty || 0), 0);
   const hsnGroups = new Map<string, { taxable: number; tax: number; rate: number }>();
@@ -1582,10 +1567,10 @@ function InvoicePreviewModal({
         className="max-h-[90vh] w-full max-w-3xl overflow-auto rounded-2xl bg-white shadow-xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-white px-4 py-3">
+        <div className="sticky top-0 z-10 flex items-center justify-between border-b border-border bg-white px-4 py-3 print:hidden">
           <div>
             <div className="text-sm font-semibold">Invoice preview</div>
-            <div className="text-xs text-muted-foreground">Matches the tax invoice PDF layout</div>
+            <div className="text-xs text-muted-foreground">Fitnastic tax invoice layout</div>
           </div>
           <div className="flex gap-2">
             <button type="button" className="btn-secondary" onClick={() => window.print()}>Print view</button>
@@ -1593,81 +1578,107 @@ function InvoicePreviewModal({
           </div>
         </div>
         <div className="bg-[#F4F6F6] p-4 md:p-6">
-          <div className="mx-auto max-w-[720px] bg-white px-6 py-6 text-[13px] text-[#111] shadow-sm print:shadow-none">
-            <div className="mb-5 text-center text-lg font-bold tracking-wide">TAX INVOICE</div>
-
-            <div className="mb-4 space-y-0.5 text-[12px] text-[#555]">
-              <div className="text-[13px] font-bold uppercase text-[#111]">{legal}</div>
-              {org?.gstin ? <div>GSTIN {org.gstin}</div> : null}
-              {org?.address ? org.address.split("\n").map((line, i) => <div key={i}>{line}</div>) : null}
-              {org?.phone ? <div>Mobile {org.phone}</div> : null}
-              {org?.email ? <div>Email {org.email}</div> : null}
-              {org?.website ? <div>Website {org.website}</div> : null}
-            </div>
-
-            <div className="mb-4 grid gap-4 border-y border-[#ccc] py-4 sm:grid-cols-2">
-              <div className="space-y-0.5">
-                <div className="font-semibold text-[#111]">Bill To:</div>
-                <div className="font-semibold">{clientName}</div>
-                {clientGstin ? <div className="text-[#555]">GSTIN {clientGstin}</div> : null}
-                {billingAddress
-                  ? billingAddress.split("\n").map((line, i) => <div key={i} className="text-[#555]">{line}</div>)
-                  : null}
-                {campName ? <div className="text-[#555]">Camp · {campName}</div> : null}
-                {reference ? <div className="text-[#555]">Ref · {reference}</div> : null}
+          <div className="mx-auto max-w-[720px] bg-white px-6 py-5 text-[13px] text-[#141414] shadow-sm print:shadow-none">
+            <div className="mb-3 flex items-start justify-between gap-4">
+              <div>
+                <img src={b.logoSrc} alt="Fitnastic" className="mb-2 h-14 w-14 object-contain" />
+                <div className="text-[11px] font-semibold tracking-[0.18em] text-[#333]">TA X I N V O I C E</div>
               </div>
-              <div className="space-y-1 text-[12px] sm:text-right">
-                <div className="flex justify-between gap-4 sm:justify-end"><span className="text-[#555]">Invoice #:</span><span className="font-semibold">Draft</span></div>
-                <div className="flex justify-between gap-4 sm:justify-end"><span className="text-[#555]">Invoice Date:</span><span className="font-semibold">{formatInvoiceDate(date)}</span></div>
-                <div className="flex justify-between gap-4 sm:justify-end"><span className="text-[#555]">Due Date:</span><span className="font-semibold">{formatInvoiceDate(due)}</span></div>
-                <div className="flex justify-between gap-4 sm:justify-end"><span className="text-[#555]">Place of Supply:</span><span className="font-semibold">{placeOfSupply || "—"}</span></div>
+              <div className="max-w-[360px] space-y-0.5 text-right text-[12px]">
+                <div className="text-[15px] font-bold leading-tight">{b.legalName}</div>
+                <div className="text-[#333]">GSTIN {b.gstin}</div>
+                {b.addressLines.map((line) => (
+                  <div key={line}>{line}</div>
+                ))}
+                <div className="text-[#333]">Mobile {b.phone}</div>
+                <div className="text-[#333]">Email {b.email}</div>
+                <div className="text-[#333]">Website {b.website}</div>
               </div>
             </div>
 
-            <div className="mb-3 overflow-hidden rounded border border-[#ddd]">
-              <div className="grid grid-cols-12 gap-2 bg-[#f5f5f5] px-3 py-2 text-[11px] font-semibold uppercase tracking-wide">
+            <div className="mb-4 border-t-[1.8px] border-[#F5222D] pt-4">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-0.5">
+                  <div className="font-semibold">Bill To:</div>
+                  <div className="font-semibold">{clientName}</div>
+                  {clientGstin ? <div className="text-[#333]">GSTIN {clientGstin}</div> : null}
+                  {billingAddress
+                    ? billingAddress.split("\n").map((line, i) => <div key={i}>{line}</div>)
+                    : null}
+                  {campName ? <div className="text-[#333]">Camp · {campName}</div> : null}
+                  {reference ? <div className="text-[#333]">Ref · {reference}</div> : null}
+                </div>
+                <div className="space-y-1.5 text-[12px]">
+                  {[
+                    ["Invoice #:", "Draft"],
+                    ["Invoice Date:", formatInvoiceDate(date)],
+                    ["Due Date:", formatInvoiceDate(due)],
+                    ["Place of Supply:", placeOfSupply || "—"],
+                  ].map(([label, value]) => (
+                    <div key={label} className="flex justify-end gap-6">
+                      <span>{label}</span>
+                      <span className="min-w-[100px] text-right font-medium">{value}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            <div className="mb-3 overflow-hidden">
+              <div className="grid grid-cols-12 gap-2 bg-[#F5222D] px-3 py-2 text-[11px] font-semibold text-white">
                 <div className="col-span-1">#</div>
                 <div className="col-span-6">Item</div>
-                <div className="col-span-2">HSN/SAC</div>
+                <div className="col-span-2 text-right">HSN/SAC</div>
                 <div className="col-span-3 text-right">Amount</div>
               </div>
-              {rows.map((r, i) => (
-                <div key={i} className="grid grid-cols-12 gap-2 border-t border-[#eee] px-3 py-2">
-                  <div className="col-span-1">{i + 1}</div>
-                  <div className="col-span-6">
-                    <div>{r.description || "—"}</div>
-                    <div className="text-[11px] text-[#666]">Qty: {r.qty || 0} × {inrExact(r.rate).replace("₹", "")}</div>
+              {rows.map((r, i) => {
+                const lines = (r.description || "—").split("\n").filter(Boolean);
+                return (
+                  <div key={i} className="grid grid-cols-12 gap-2 border-b border-[#A1BDC9] px-3 py-2">
+                    <div className="col-span-1">{i + 1}</div>
+                    <div className="col-span-6">
+                      <div>{lines[0]}</div>
+                      {lines.slice(1).map((line, j) => (
+                        <div key={j} className="text-[12px]">{line}</div>
+                      ))}
+                    </div>
+                    <div className="col-span-2 text-right">{r.hsn_sac || "9993"}</div>
+                    <div className="col-span-3 text-right tabular-nums">{r.amount.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</div>
                   </div>
-                  <div className="col-span-2">{r.hsn_sac || "9993"}</div>
-                  <div className="col-span-3 text-right tabular-nums">{inrExact(r.amount).replace("₹", "")}</div>
-                </div>
-              ))}
+                );
+              })}
             </div>
 
-            <div className="mb-4 ml-auto w-full max-w-[260px] space-y-1">
-              <div className="flex justify-between"><span className="text-[#555]">Taxable Amount</span><span className="tabular-nums">{inrExact(subtotal)}</span></div>
-              <div className="flex justify-between"><span className="text-[#555]">IGST {gstRate.toFixed(1)}%</span><span className="tabular-nums">{inrExact(tax)}</span></div>
-              <div className="flex justify-between border-t border-[#ccc] pt-2 text-[15px] font-bold">
+            <div className="mb-2 ml-auto w-full max-w-[280px] space-y-1">
+              <div className="flex justify-between"><span>Taxable Amount</span><span className="tabular-nums">{inrExact(subtotal)}</span></div>
+              <div className="flex justify-between text-[12px]"><span>IGST {gstRate.toFixed(1)}%</span><span className="tabular-nums">{inrExact(tax)}</span></div>
+              <div className="flex justify-between border-t border-[#14232A] pt-2 text-[15px] font-bold">
                 <span>Total</span><span className="tabular-nums">{inrExact(total)}</span>
               </div>
             </div>
 
-            <div className="mb-3 space-y-1 text-[12px] text-[#555]">
-              <div>Total Items / Qty : {rows.length} / {totalQty}</div>
-              <div>Total amount (in words): {amountInWordsInr(total)}</div>
+            <div className="mb-2 border-t-2 border-[#F5222D] pt-2 text-[12px]">
+              <div className="flex flex-wrap items-baseline justify-between gap-2">
+                <span className="text-[#4F5454]">Total Items / Qty : {rows.length} / {totalQty}</span>
+                <span className="text-right">Total amount (in words): {amountInWordsInr(total)}</span>
+              </div>
+              <div className="mt-2 flex justify-end gap-6 text-[#4F5454]">
+                <span>Amount Payable:</span>
+                <span className="min-w-[100px] text-right tabular-nums">{inrExact(total)}</span>
+              </div>
             </div>
-            <div className="mb-4 text-[14px] font-bold">Amount Payable: {inrExact(total)}</div>
 
-            <div className="mb-4 overflow-hidden rounded border border-[#ddd] text-[11px]">
-              <div className="grid grid-cols-12 gap-2 bg-[#f5f5f5] px-3 py-2 font-semibold uppercase">
+            <div className="mb-4 border-t-2 border-[#F5222D] pt-3 text-[11px]">
+              <div className="grid grid-cols-12 gap-2 font-semibold">
                 <div className="col-span-2">HSN/SAC</div>
                 <div className="col-span-3">Taxable Value</div>
                 <div className="col-span-3">Integrated Tax</div>
                 <div className="col-span-2">Amount</div>
                 <div className="col-span-2 text-right">Total Tax</div>
               </div>
+              <div className="my-1 border-t-2 border-[#F5222D]" />
               {[...hsnGroups.entries()].map(([key, g]) => (
-                <div key={key} className="grid grid-cols-12 gap-2 border-t border-[#eee] px-3 py-1.5">
+                <div key={key} className="grid grid-cols-12 gap-2 border-b-2 border-[#F5222D] py-1.5">
                   <div className="col-span-2">{key.split("|")[0]}</div>
                   <div className="col-span-3 tabular-nums">{g.taxable.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</div>
                   <div className="col-span-3">{g.rate}%</div>
@@ -1675,7 +1686,7 @@ function InvoicePreviewModal({
                   <div className="col-span-2 text-right tabular-nums">{g.tax.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</div>
                 </div>
               ))}
-              <div className="grid grid-cols-12 gap-2 border-t border-[#ddd] px-3 py-1.5 font-semibold">
+              <div className="grid grid-cols-12 gap-2 border-b-2 border-[#F5222D] py-1.5 font-semibold">
                 <div className="col-span-2">TOTAL</div>
                 <div className="col-span-3 tabular-nums">{subtotal.toLocaleString("en-IN", { minimumFractionDigits: 2 })}</div>
                 <div className="col-span-3" />
@@ -1685,24 +1696,26 @@ function InvoicePreviewModal({
             </div>
 
             <div className="mb-4 grid gap-6 sm:grid-cols-2">
-              <div className="space-y-0.5 text-[12px]">
-                <div className="font-semibold">Bank Details:</div>
-                {org?.bank_name ? <div className="text-[#555]">Bank: {org.bank_name}</div> : null}
-                {org?.bank_account ? <div className="text-[#555]">Account #: {org.bank_account}</div> : null}
-                {org?.bank_ifsc ? <div className="text-[#555]">IFSC Code: {org.bank_ifsc}</div> : null}
-                {org?.bank_branch ? <div className="text-[#555]">Branch: {org.bank_branch}</div> : null}
-                {!org?.bank_name && !org?.bank_account ? <div className="text-[#555]">—</div> : null}
+              <div className="space-y-1 text-[12px]">
+                <div className="font-semibold text-[#333]">Bank Details:</div>
+                <div className="grid grid-cols-[90px_1fr] gap-x-2 gap-y-1">
+                  <span>Bank:</span><span>{b.bankName}</span>
+                  <span>Account #:</span><span>{b.bankAccount}</span>
+                  <span>IFSC Code:</span><span>{b.bankIfsc}</span>
+                  <span>Branch:</span><span>{b.bankBranch}</span>
+                </div>
               </div>
               <div className="text-right text-[12px]">
-                <div className="font-semibold">For {legal}</div>
-                <div className="mt-10 text-[#555]">Authorized Signatory</div>
+                <div className="text-[11px] text-[#333]">For {b.legalName}</div>
+                <img src={b.stampSrc} alt="Authorized signatory" className="ml-auto mt-2 h-14 w-auto object-contain" />
+                <div className="mt-1 text-[11px] text-[#333]">Authorized Signatory</div>
               </div>
             </div>
 
-            <div className="border-t border-[#ccc] pt-3 text-[12px]">
-              <div className="mb-1 font-semibold">Terms and Conditions:</div>
-              <div className="text-[#555]">Within 15 working days from date of receipt of this invoice.</div>
-              <div className="mt-4 text-center text-[10px] text-[#777]">Page 1 / 1 · This is a digitally signed document. · Draft preview</div>
+            <div className="text-[12px]">
+              <div className="mb-1 font-semibold text-[#333]">Terms and Conditions:</div>
+              <div>{b.terms}</div>
+              <div className="mt-10 text-[11px]">Page 1 / 1 &nbsp;•&nbsp; This is a digitally signed document.</div>
             </div>
           </div>
         </div>

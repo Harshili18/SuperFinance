@@ -172,7 +172,12 @@ export function MoneyBars({
   return (
     <div className={`w-full min-w-0 ${sizeClass} ${className}`.trim()}>
       <ResponsiveContainer>
-        <BarChart data={data} margin={{ top: labelsInside ? 56 : 8, right: 8, left: 0, bottom: labelsInside && !showAllTicks ? 4 : 0 }}>
+        <BarChart
+          data={data}
+          margin={{ top: labelsInside ? 56 : 8, right: 8, left: 0, bottom: labelsInside && !showAllTicks ? 4 : 0 }}
+          barCategoryGap={dual ? "18%" : "10%"}
+          barGap={dual ? 2 : 4}
+        >
           <CartesianGrid strokeDasharray="3 3" stroke={GRID} vertical={false} />
           <XAxis
             dataKey={x}
@@ -194,7 +199,7 @@ export function MoneyBars({
             name={yName || y}
             fill={PRIMARY}
             radius={[8, 8, 4, 4]}
-            maxBarSize={labelsInside && !dual ? 44 : dual ? 28 : 36}
+            maxBarSize={labelsInside && !dual ? 44 : dual ? 32 : 36}
             onClick={(entry: any) => onBarClick?.(entry?.payload)}
           >
             {labelsInside && !dual ? <LabelList dataKey={x} content={InsideBarLabel} /> : null}
@@ -205,7 +210,7 @@ export function MoneyBars({
               name={y2Name || y2}
               fill={NEGATIVE}
               radius={[8, 8, 4, 4]}
-              maxBarSize={28}
+              maxBarSize={32}
               onClick={(entry: any) => onBarClick?.(entry?.payload)}
             />
           ) : null}

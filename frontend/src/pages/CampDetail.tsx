@@ -549,9 +549,17 @@ export function CampDetail() {
           ]}
         />
 
-        {showCityMix && (tab === "overview" || tab === "revenue" || tab === "expenses") ? (
-          <div className="grid gap-3 sm:grid-cols-2">
-            {(tab === "overview" || tab === "revenue") ? (
+        {tab === "overview" || tab === "revenue" ? (
+          <div
+            className={`grid items-stretch gap-3 ${
+              showCityMix
+                ? tab === "overview"
+                  ? "lg:grid-cols-3"
+                  : "lg:grid-cols-2"
+                : ""
+            }`}
+          >
+            {showCityMix && (tab === "overview" || tab === "revenue") ? (
               <Section title="Revenue by city" hint="Share of camp revenue across cities">
                 {cityRevenuePie.length ? (
                   <MoneyPie data={cityRevenuePie} />
@@ -560,7 +568,7 @@ export function CampDetail() {
                 )}
               </Section>
             ) : null}
-            {(tab === "overview" || tab === "expenses") ? (
+            {showCityMix && tab === "overview" ? (
               <Section title="Expense by city" hint="Share of camp spend across cities">
                 {cityExpensePie.length ? (
                   <MoneyPie data={cityExpensePie} />
@@ -569,29 +577,36 @@ export function CampDetail() {
                 )}
               </Section>
             ) : null}
+            <Section
+              title="Money in"
+              hint="Camp / B2B revenue only — family upsells are listed separately"
+              actions={
+                <button type="button" className="btn-secondary inline-flex h-7 items-center gap-1.5 text-xs" onClick={goAddRevenue}>
+                  Add on Revenue page
+                  <ExternalLink className="size-3 opacity-70" />
+                </button>
+              }
+            >
+              <DataTable
+                rows={moneyIn as unknown as Record<string, unknown>[]}
+                empty="No incoming money yet."
+                columns={[
+                  { key: "date", label: "Date" },
+                  { key: "description", label: "Description" },
+                  { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
+                ]}
+              />
+            </Section>
           </div>
         ) : null}
 
-        {tab === "overview" || tab === "revenue" ? (
-          <Section
-            title="Money in"
-            hint="Camp / B2B revenue only — family upsells are listed separately"
-            actions={
-              <button type="button" className="btn-secondary inline-flex h-7 items-center gap-1.5 text-xs" onClick={goAddRevenue}>
-                Add on Revenue page
-                <ExternalLink className="size-3 opacity-70" />
-              </button>
-            }
-          >
-            <DataTable
-              rows={moneyIn as unknown as Record<string, unknown>[]}
-              empty="No incoming money yet."
-              columns={[
-                { key: "date", label: "Date" },
-                { key: "description", label: "Description" },
-                { key: "amount", label: "Amount", align: "right", render: (r) => inr(Number(r.amount), false) },
-              ]}
-            />
+        {showCityMix && tab === "expenses" ? (
+          <Section title="Expense by city" hint="Share of camp spend across cities">
+            {cityExpensePie.length ? (
+              <MoneyPie data={cityExpensePie} />
+            ) : (
+              <p className="text-sm text-muted-foreground">No city expenses yet.</p>
+            )}
           </Section>
         ) : null}
 

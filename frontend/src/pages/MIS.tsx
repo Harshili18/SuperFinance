@@ -1,20 +1,13 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowDownRight, ArrowUpRight, Download } from "lucide-react";
+import { Download } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { api, type Kpi } from "../lib/api";
+import { api } from "../lib/api";
 import { toQuery, useFilters } from "../lib/filters";
-import { delta, inr, pct } from "../lib/format";
+import { inr, pct } from "../lib/format";
 import { PageHeader } from "../components/AppShell";
 import { DataTable } from "../components/DataTable";
 import { downloadExport } from "../components/FormKit";
-
-type Dash = {
-  revenue: Kpi;
-  gross_profit: Kpi;
-  gross_margin: Kpi;
-  ebitda: Kpi;
-};
 
 type Expl = {
   revenue: number;
@@ -36,75 +29,19 @@ const GROUPS = [
   { id: "business_model", label: "Business model" },
 ];
 
-function TrendBadge({ kpi }: { kpi: Kpi }) {
-  const ch = kpi.change_pct;
-  if (ch === null || ch === undefined) return null;
-  const up = ch >= 0;
-  const Icon = up ? ArrowUpRight : ArrowDownRight;
-  return (
-    <span
-      className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
-        up ? "bg-positive/15 text-positive" : "bg-negative/15 text-negative"
-      }`}
-    >
-      <Icon className="size-3" />
-      {delta(ch)}
-    </span>
-  );
-}
-
-function HeroMetric({
-  label,
-  kpi,
-  format = "money",
-  onClick,
-}: {
-  label: string;
-  kpi: Kpi;
-  format?: "money" | "pct";
-  onClick?: () => void;
-}) {
-  const negative = kpi.value < 0;
-  const value = format === "pct" ? pct(kpi.value) : inr(kpi.value);
-  const Tag = onClick ? "button" : "div";
-  return (
-    <Tag
-      type={onClick ? "button" : undefined}
-      onClick={onClick}
-      className={`min-w-0 text-left ${onClick ? "rounded-xl transition hover:bg-white/45" : ""}`}
-    >
-      <p className="text-[11px] font-medium uppercase tracking-[0.08em] text-muted-foreground">{label}</p>
-      <p className={`num mt-1.5 truncate text-xl font-bold tracking-tight md:text-2xl ${negative ? "text-negative" : "text-foreground"}`}>
-        {value}
-      </p>
-      <div className="mt-2 flex items-center gap-1.5">
-        <TrendBadge kpi={kpi} />
-        <span className="text-[11px] text-muted-foreground">
-          {kpi.change_pct == null ? "Current period" : "vs prior"}
-        </span>
-      </div>
-    </Tag>
-  );
-}
-
 export function MIS() {
   const nav = useNavigate();
   const { filters, setFilters } = useFilters();
   const [group, setGroup] = useState("city");
   const [sort, setSort] = useState("profit_desc");
 
-  const { data, isLoading, error } = useQuery({
-    queryKey: ["executive", filters],
-    queryFn: () => api<Dash>(`/dashboard/executive${toQuery(filters)}`),
-  });
-
-  const { data: expl } = useQuery({
+  const { data: expl, isLoading, error } = useQuery({
     queryKey: ["explore", filters, group, sort],
     queryFn: () => api<Expl>(`/profitability${toQuery(filters)}&group_by=${group}&sort=${sort}`),
   });
 
   if (isLoading) return <p className="text-sm text-muted-foreground">Loading MIS…</p>;
-  if (error || !data) return <p className="text-sm text-negative">Could not load analytics. Is the API running?</p>;
+  if (error) return <p className="text-sm text-negative">Could not load analytics. Is the API running?</p>;
 
   return (
     <div className="space-y-3">
@@ -118,16 +55,6 @@ export function MIS() {
           </button>
         }
       />
-
-      <section className="relative overflow-hidden rounded-2xl border border-border bg-card shadow-soft">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_top_right,_rgba(15,107,76,0.12),_transparent_55%),linear-gradient(160deg,_rgba(232,240,236,0.9),_transparent_55%)]" />
-        <div className="relative grid grid-cols-2 gap-x-4 gap-y-4 p-4 md:grid-cols-4 md:p-5">
-          <HeroMetric label="Total revenue" kpi={data.revenue} onClick={() => nav("/revenue")} />
-          <HeroMetric label="Gross profit" kpi={data.gross_profit} onClick={() => nav("/pnl")} />
-          <HeroMetric label="Gross margin" kpi={data.gross_margin} format="pct" />
-          <HeroMetric label="EBITDA" kpi={data.ebitda} onClick={() => nav("/pnl")} />
-        </div>
-      </section>
 
       <section className="surface-card min-w-0 p-3.5 md:p-4">
         <div className="mb-3">

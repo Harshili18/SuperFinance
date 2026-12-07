@@ -13,7 +13,9 @@ const TENS = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", 
 
 function twoDigits(n: number): string {
   if (n < 20) return ONES[n];
-  return `${TENS[Math.floor(n / 10)]}${ONES[n % 10] ? ` ${ONES[n % 10]}` : ""}`.trim();
+  const tens = Math.floor(n / 10);
+  const ones = n % 10;
+  return ones ? `${TENS[tens]}-${ONES[ones]}` : TENS[tens];
 }
 
 function threeDigits(n: number): string {
@@ -40,7 +42,7 @@ export function amountInWordsInr(n: number | null | undefined): string {
     if (lakh) parts.push(`${twoDigits(lakh)} Lakh`);
     if (thousand) parts.push(`${twoDigits(thousand)} Thousand`);
     if (rupees) parts.push(threeDigits(rupees));
-    words = parts.join(" ");
+    words = parts.join(", ");
   }
   let result = `INR ${words} Rupees`;
   if (paise) result += ` And ${twoDigits(paise)} Paise`;
