@@ -59,7 +59,8 @@ class CampIn(BaseModel):
     # Optional money-in / money-out posted on create (not stored on Camp itself)
     revenue: Decimal | None = None
     cost_labs: Decimal | None = None
-    cost_phlebos: Decimal | None = None
+    cost_phlebos: Decimal | None = None  # Diagnostic labs (labs + phlebos combined)
+    diagnostic_partner_id: str | None = None  # Lab partner for diagnostic labs cost
     cost_experts: Decimal | None = None
     cost_employees: Decimal | None = None
     cost_other: Decimal | None = None

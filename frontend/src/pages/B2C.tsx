@@ -21,6 +21,8 @@ type ExpTxn = {
   channel?: string | null;
   payment_status?: string | null;
   cost_nature?: string | null;
+  diagnostic_partner_id?: string | null;
+  diagnostic_partner?: string | null;
 };
 
 type AppRev = {
@@ -151,6 +153,19 @@ function txnToMoneyOutBarKey(txn: { type?: string; category?: string | null; sub
   return "other";
 }
 
+/** Labs + phlebos are one thing — show the lab partner name. */
+function moneyOutForLabel(row: {
+  category?: string | null;
+  subcategory?: string | null;
+  diagnostic_partner?: string | null;
+}): string {
+  const c = String(row.subcategory || row.category || "").toLowerCase();
+  if (DIAGNOSTIC_LABS_CATS.has(c)) {
+    return row.diagnostic_partner?.trim() || "Lab";
+  }
+  return labelizeOption(String(row.category || row.subcategory || "other"));
+}
+
 const KPI_TITLES: Record<KpiId, string> = {
   total: "Total revenue",
   tests: "Revenue by tests",
@@ -221,6 +236,8 @@ export function B2C() {
           id: t.id,
           date: t.date,
           category: t.category || t.subcategory,
+          diagnostic_partner: t.diagnostic_partner,
+          forLabel: moneyOutForLabel(t),
           description: t.description,
           amount: Math.abs(Number(t.amount || 0)),
           type: t.type,
@@ -362,9 +379,12 @@ export function B2C() {
                     columns={[
                       { key: "date", label: "Date" },
                       {
-                        key: "category",
+                        key: "forLabel",
                         label: "For",
-                        render: (r) => labelizeOption(String(r.category || "other")),
+                        render: (r) => String(r.forLabel || moneyOutForLabel({
+                          category: r.category != null ? String(r.category) : null,
+                          diagnostic_partner: r.diagnostic_partner != null ? String(r.diagnostic_partner) : null,
+                        })),
                       },
                       {
                         key: "description",

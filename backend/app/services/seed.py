@@ -121,6 +121,7 @@ def seed(db: Session, force: bool = False) -> dict:
         DiagnosticPartner(org_id=org.id, name="SRL Diagnostics", partner_type="lab", city_id=mum.id, gstin="27AABCS0002B1Z2", contact="b2b@srl.example", payment_terms_days=21),
         DiagnosticPartner(org_id=org.id, name="Metropolis Healthcare", partner_type="lab", city_id=blr.id, gstin="29AABCM0003C1Z3", contact="partner@metropolis.example", payment_terms_days=15),
         DiagnosticPartner(org_id=org.id, name="Healthians", partner_type="lab", city_id=delh.id, gstin="07AABCH0004D1Z4", contact="corp@healthians.example", payment_terms_days=30),
+        DiagnosticPartner(org_id=org.id, name="Redcliffe Labs", partner_type="lab", city_id=delh.id, gstin="07AABCR0005E1Z5", contact="b2b@redcliffe.example", payment_terms_days=21),
     ]
     db.add_all(partners)
     db.flush()
@@ -390,7 +391,7 @@ def seed(db: Session, force: bool = False) -> dict:
                 ),
             )
         diag = next(c.amount for c in pkg.costs if c.cost_type == "diagnostic") * attendees
-        partner = partners[idx % 4]
+        partner = partners[idx % len(partners)]
         e = Expense(
             org_id=org.id, expense_number=f"EXP-{exp_counter:04d}", expense_date=camp.camp_date,
             amount=diag, category="diagnostic", cost_nature="direct",
@@ -422,14 +423,17 @@ def seed(db: Session, force: bool = False) -> dict:
             ("goodie_bags", D("7500"), "direct", "Goodie bags"),
             ("marketing_materials", D("15000") if camp.channel == "b2c" else D("6000"), "direct", "Marketing materials"),
             ("logistics", D("9000"), "direct", "Logistics"),
-            ("phlebotomist", D("10000"), "direct", "Phlebotomists"),
+            # Labs + phlebos are one diagnostic lab line — partner name shows in Money out.
+            ("lab_partners", D("10000"), "direct", f"{partner.name} · Diagnostic labs"),
         ]
         for cat, amt, nature, desc in extras:
             code = CATEGORY_ACCOUNT.get(cat, "5040")
+            is_lab = cat == "lab_partners"
             e = Expense(
                 org_id=org.id, expense_number=f"EXP-{exp_counter:04d}", expense_date=camp.camp_date,
                 amount=amt, category=cat, cost_nature=nature, camp_id=camp.id, client_id=camp.client_id,
                 city_id=camp.city_id, vendor_id=vendors[0].id, description=f"{desc} — {camp.name}",
+                diagnostic_partner_id=partner.id if is_lab else None,
                 approval_status="approved", payment_status="paid", account_code=code,
                 created_by=founder.id, approved_by=founder.id,
             )
@@ -445,6 +449,7 @@ def seed(db: Session, force: bool = False) -> dict:
                     camp_id=camp.id, city_id=camp.city_id, client_id=camp.client_id,
                     vendor_id=vendors[0].id, channel="camp", business_model=camp.channel,
                     expense_id=e.id, source="camp",
+                    diagnostic_partner_id=partner.id if is_lab else None,
                 ),
             )
             exp_counter += 1

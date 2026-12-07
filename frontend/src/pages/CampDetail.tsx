@@ -33,7 +33,7 @@ const MONEY_OUT_BARS: { key: MoneyOutBarKey; label: string }[] = [
   { key: "other", label: "Other costs" },
 ];
 
-const DIAGNOSTIC_LABS_CATS = new Set(["lab_partners", "lab", "diagnostic", "phlebotomist"]);
+const DIAGNOSTIC_LABS_CATS = new Set(["lab_partners", "lab", "diagnostic", "phlebotomist", "medical"]);
 const EXPERTS_CATS = new Set(["doctors", "nutritionists"]);
 const SALARIES_CATS = new Set(["staffing", "salaries"]);
 const CAMP_CLAIM_CATS = new Set(["travel", "food", "stay", "reimbursement", "reimbursements"]);
@@ -119,7 +119,21 @@ type CampTxn = {
   employee_id?: string | null;
   sold_by?: string | null;
   quantity?: number | null;
+  diagnostic_partner_id?: string | null;
+  diagnostic_partner?: string | null;
 };
+
+/** Labs + phlebos are one thing — show the lab partner name in Money out. */
+function moneyOutForLabel(row: {
+  category?: string | null;
+  diagnostic_partner?: string | null;
+}): string {
+  const c = String(row.category || "").toLowerCase();
+  if (DIAGNOSTIC_LABS_CATS.has(c)) {
+    return row.diagnostic_partner?.trim() || "Lab";
+  }
+  return labelizeOption(String(row.category || "other"));
+}
 
 type Detail = {
   name: string;
@@ -361,6 +375,8 @@ export function CampDetail() {
           id: t.id,
           date: t.date,
           category: t.category,
+          diagnostic_partner: t.diagnostic_partner,
+          forLabel: moneyOutForLabel(t),
           description: t.description,
           amount: Math.abs(Number(t.amount || 0)),
           txnType: t.type,
@@ -820,9 +836,16 @@ export function CampDetail() {
                       columns={[
                         { key: "date", label: "Date" },
                         {
-                          key: "category",
+                          key: "forLabel",
                           label: "For",
-                          render: (r) => labelizeOption(String(r.category || "other")),
+                          render: (r) =>
+                            String(
+                              r.forLabel ||
+                                moneyOutForLabel({
+                                  category: String(r.category || ""),
+                                  diagnostic_partner: r.diagnostic_partner != null ? String(r.diagnostic_partner) : null,
+                                }),
+                            ),
                         },
                         { key: "description", label: "Description" },
                         {

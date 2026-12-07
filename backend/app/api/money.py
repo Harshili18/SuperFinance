@@ -14,6 +14,7 @@ from app.models import (
     Client,
     Clinician,
     Customer,
+    DiagnosticPartner,
     Document,
     Employee,
     Expense,
@@ -644,6 +645,11 @@ def app_revenue(db: Session = Depends(get_db), user: User = Depends(current_user
         .order_by(Transaction.txn_date.desc())
         .limit(500)
     ).all()
+    partner_ids = {t.diagnostic_partner_id for t in expense_rows if t.diagnostic_partner_id}
+    partners = {
+        p.id: p.name
+        for p in db.scalars(select(DiagnosticPartner).where(DiagnosticPartner.id.in_(partner_ids))).all()
+    } if partner_ids else {}
     expense_items = [
         {
             "id": t.id,
@@ -656,6 +662,8 @@ def app_revenue(db: Session = Depends(get_db), user: User = Depends(current_user
             "channel": t.channel,
             "payment_status": t.payment_status,
             "cost_nature": t.cost_nature,
+            "diagnostic_partner_id": t.diagnostic_partner_id,
+            "diagnostic_partner": partners.get(t.diagnostic_partner_id) if t.diagnostic_partner_id else None,
         }
         for t in expense_rows
     ]

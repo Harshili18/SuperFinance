@@ -35,6 +35,7 @@ _CAMP_MONEY_KEYS = (
     "revenue",
     "cost_labs",
     "cost_phlebos",
+    "diagnostic_partner_id",
     "cost_experts",
     "cost_employees",
     "cost_other",
@@ -117,16 +118,28 @@ def _post_camp_seed_money(db: Session, *, camp: Camp, body: CampIn, user: User) 
             dimensions=dims,
         )
     cost_lines = [
-        ("metsights", body.cost_labs, "Metsights / Bio-AI engine"),
-        ("lab", body.cost_phlebos, "Diagnostic labs"),
-        ("doctors", body.cost_experts, "Experts"),
-        ("staffing", body.cost_employees, "Employees / staff"),
-        ("miscellaneous", body.cost_other, "Other costs"),
+        ("metsights", body.cost_labs, "Metsights / Bio-AI engine", None),
+        # Labs + phlebos are one diagnostic lab cost — store under lab_partners with partner name.
+        ("lab_partners", body.cost_phlebos, "Diagnostic labs", getattr(body, "diagnostic_partner_id", None)),
+        ("doctors", body.cost_experts, "Experts", None),
+        ("staffing", body.cost_employees, "Employees / staff", None),
+        ("miscellaneous", body.cost_other, "Other costs", None),
     ]
-    for category, raw, label in cost_lines:
+    for category, raw, label, partner_id in cost_lines:
         amt = Decimal(str(raw or 0))
         if amt <= 0:
             continue
+        partner_name = None
+        if partner_id:
+            partner = db.get(DiagnosticPartner, partner_id)
+            if partner and partner.org_id == user.org_id:
+                partner_name = partner.name
+            else:
+                partner_id = None
+        line_dims = {**dims}
+        if partner_id:
+            line_dims["diagnostic_partner_id"] = partner_id
+        desc = f"{partner_name} · {label}" if partner_name else f"{camp.name} · {label}"
         post_transaction(
             db,
             org_id=user.org_id,
@@ -137,11 +150,11 @@ def _post_camp_seed_money(db: Session, *, camp: Camp, body: CampIn, user: User) 
             account_code=CATEGORY_ACCOUNT.get(category, "6900"),
             contra_code="2000",
             net_amount=amt,
-            description=f"{camp.name} · {label}",
+            description=desc,
             payment_status="unpaid",
             category=category,
             cost_nature="direct",
-            dimensions=dims,
+            dimensions=line_dims,
         )
 
 
@@ -322,6 +335,7 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
     customer_ids = {t.customer_id for t in txns if t.customer_id}
     employee_ids = {t.employee_id for t in txns if t.employee_id}
     city_ids = {t.city_id for t in txns if t.city_id}
+    partner_ids = {t.diagnostic_partner_id for t in txns if t.diagnostic_partner_id}
     packages = {
         p.id: p.name for p in db.scalars(select(Package).where(Package.id.in_(package_ids))).all()
     } if package_ids else {}
@@ -334,6 +348,10 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
     cities = {
         c.id: c.name for c in db.scalars(select(City).where(City.id.in_(city_ids))).all()
     } if city_ids else {}
+    partners = {
+        p.id: p.name
+        for p in db.scalars(select(DiagnosticPartner).where(DiagnosticPartner.id.in_(partner_ids))).all()
+    } if partner_ids else {}
 
     def _qty(t: Transaction) -> float:
         raw = getattr(t, "quantity", None)
@@ -362,6 +380,8 @@ def get_camp(camp_id: str, db: Session = Depends(get_db), user: User = Depends(c
             "employee_id": t.employee_id,
             "sold_by": employees.get(t.employee_id) if t.employee_id else None,
             "quantity": _qty(t),
+            "diagnostic_partner_id": t.diagnostic_partner_id,
+            "diagnostic_partner": partners.get(t.diagnostic_partner_id) if t.diagnostic_partner_id else None,
         }
         for t in txns
     ]

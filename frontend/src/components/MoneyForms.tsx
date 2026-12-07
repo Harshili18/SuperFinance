@@ -185,9 +185,9 @@ export function ExpenseForm({
     if (seed.city_id != null) setCityId(seed.city_id || "");
   }, [seed]);
 
-  const isLab = category === "lab_partners";
+  const isLab = ["lab_partners", "lab", "diagnostic", "phlebotomist"].includes(category);
   const isDelivery =
-    category === "lab_partners" ||
+    isLab ||
     category === "doctors" ||
     category === "nutritionists" ||
     category === "metsights";
@@ -209,7 +209,8 @@ export function ExpenseForm({
           expense_date: startDate,
           end_date: endDate || null,
           amount: Number(amount),
-          category,
+          // Labs + phlebos share one bucket — always store as lab_partners when a lab is chosen.
+          category: isLab ? "lab_partners" : category,
           subcategory: category === "software" ? tool : null,
           cost_nature: camp || campId ? "direct" : seed?.cost_nature || "indirect",
           description: description || null,
@@ -343,8 +344,8 @@ export function ExpenseForm({
       ) : null}
       {isDelivery ? (
         <p className="text-xs text-muted-foreground md:col-span-2 lg:col-span-3">
-          {category === "lab_partners"
-            ? "Prepaid: record when you pay in advance. Credit: record when the lab invoices you for tests done."
+          {isLab
+            ? "Prepaid: record when you pay in advance. Credit: record when the lab invoices you for tests done. Labs and phlebos are one line — pick the lab partner."
             : category === "metsights"
               ? "Metsights bio-AI reports (~₹150 each). Prefer linking to the camp where reports were generated."
               : "For clinician consult fees, Settings → Clinicians → Pay also records doctors/nutritionists against a camp."}
@@ -2434,6 +2435,7 @@ export function CampDataForm({ initial, onDone }: { initial?: CampInitial; onDon
   const [revenue, setRevenue] = useState("");
   const [costLabs, setCostLabs] = useState("");
   const [costPhlebos, setCostPhlebos] = useState("");
+  const [diagPartner, setDiagPartner] = useState("");
   const [costExperts, setCostExperts] = useState("");
   const [costEmployees, setCostEmployees] = useState("");
   const [costOther, setCostOther] = useState("");
@@ -2476,6 +2478,7 @@ export function CampDataForm({ initial, onDone }: { initial?: CampInitial; onDon
         payload.revenue = Number(revenue || 0);
         payload.cost_labs = Number(costLabs || 0);
         payload.cost_phlebos = Number(costPhlebos || 0);
+        payload.diagnostic_partner_id = diagPartner || null;
         payload.cost_experts = Number(costExperts || 0);
         payload.cost_employees = Number(costEmployees || 0);
         payload.cost_other = Number(costOther || 0);
@@ -2573,6 +2576,16 @@ export function CampDataForm({ initial, onDone }: { initial?: CampInitial; onDon
           </Field>
           <Field label="Diagnostic labs (₹)">
             <input className={inputClass} type="number" min="0" step="0.01" value={costPhlebos} onChange={(e) => setCostPhlebos(e.target.value)} placeholder="0" />
+          </Field>
+          <Field label="Lab partner">
+            <CreatableSelect
+              value={diagPartner}
+              onChange={setDiagPartner}
+              options={toOptions(lu?.partners)}
+              emptyOption="Select lab"
+              allowCreate={false}
+              placeholder="Healthians, Redcliffe…"
+            />
           </Field>
           <Field label="Experts (₹)">
             <input className={inputClass} type="number" min="0" step="0.01" value={costExperts} onChange={(e) => setCostExperts(e.target.value)} placeholder="0" />
